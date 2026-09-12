@@ -47,20 +47,20 @@ runtime dependency).
 - Produces: a global `indexedDB` available in every Vitest test (jsdom doesn't implement it
   natively), so Task 2's `db.ts` can be tested without any per-test setup.
 
-- [ ] **Step 1: Install `fake-indexeddb` as a dev dependency**
+- [x] **Step 1: Install `fake-indexeddb` as a dev dependency**
 
 ```bash
 npm install --save-dev fake-indexeddb
 ```
 
-- [ ] **Step 2: Create the setup file**
+- [x] **Step 2: Create the setup file**
 
 ```ts
 // src/test/setupIndexedDb.ts
 import 'fake-indexeddb/auto'
 ```
 
-- [ ] **Step 3: Wire it into Vitest**
+- [x] **Step 3: Wire it into Vitest**
 
 Modify `vite.config.ts`:
 
@@ -78,13 +78,13 @@ export default defineConfig({
 })
 ```
 
-- [ ] **Step 4: Verify existing tests still pass**
+- [x] **Step 4: Verify existing tests still pass**
 
 Run: `npm test`
 Expected: all existing test files still pass (this step only adds a global, it changes no
 existing behavior).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add package.json package-lock.json vite.config.ts src/test/setupIndexedDb.ts
@@ -105,7 +105,7 @@ git commit -m "test: polyfill IndexedDB in Vitest via fake-indexeddb"
   `setItem<T>(key: string, value: T): Promise<void>`,
   `deleteItem(key: string): Promise<void>` — used by Task 5's `gamePersistence.ts`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // src/lib/db.test.ts
@@ -151,19 +151,22 @@ describe('db', () => {
 })
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `npm test -- src/lib/db.test.ts`
 Expected: FAIL — `Failed to resolve import "./db"` (module doesn't exist yet).
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```ts
 // src/lib/db.ts
 // Minimal promise-based wrapper around the browser's native IndexedDB —
 // just enough for gamePersistence.ts to get/set/delete a value by key in
 // a single object store. No library dependency; IndexedDB's callback API
-// is small enough to wrap directly.
+// is small enough to wrap directly. Each call opens its own connection
+// and closes it once the transaction completes, rather than keeping a
+// connection open — simpler than pooling, and avoids leaving a dangling
+// connection that would block a later `deleteDatabase` (e.g. in tests).
 
 const DB_NAME = 'anahess'
 const DB_VERSION = 1
@@ -183,42 +186,47 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-export async function getItem<T>(key: string): Promise<T | undefined> {
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>
+): Promise<T> {
   const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(key)
-    request.onsuccess = () => resolve(request.result as T | undefined)
-    request.onerror = () => reject(request.error)
-  })
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, mode)
+      const request = run(tx.objectStore(STORE_NAME))
+      tx.oncomplete = () => resolve(request.result)
+      tx.onerror = () => reject(tx.error)
+    })
+  } finally {
+    db.close()
+  }
 }
 
-export async function setItem<T>(key: string, value: T): Promise<void> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).put(value, key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+export function getItem<T>(key: string): Promise<T | undefined> {
+  return withStore('readonly', (store) => store.get(key))
 }
 
-export async function deleteItem(key: string): Promise<void> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    tx.objectStore(STORE_NAME).delete(key)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
+export function setItem<T>(key: string, value: T): Promise<void> {
+  return withStore('readwrite', (store) => store.put(value, key)).then(() => undefined)
+}
+
+export function deleteItem(key: string): Promise<void> {
+  return withStore('readwrite', (store) => store.delete(key)).then(() => undefined)
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+(Note: an earlier draft of this wrapper left the IndexedDB connection open after each call.
+That's harmless in the browser, but it makes `indexedDB.deleteDatabase()` hang forever in
+tests — it blocks until every connection to that database closes. The version above closes
+the connection once each transaction completes, which is both simpler and test-friendly.)
+
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npm test -- src/lib/db.test.ts`
 Expected: PASS (5 tests)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/db.ts src/lib/db.test.ts
