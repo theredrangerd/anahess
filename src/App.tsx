@@ -13,7 +13,6 @@ import { CoachingPanel } from './components/CoachingPanel'
 import type {
   ChesscomGame,
   ParsedGame,
-  EvalResult,
   CoachedMove,
   GameSummary,
   AnalysisProgress,
@@ -30,7 +29,6 @@ export default function App() {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [parsedGame, setParsedGame] = useState<ParsedGame | null>(null)
   const [currentPly, setCurrentPly] = useState(0)
-  const [, setEvals] = useState<EvalResult[] | null>(null)
   const [coachedMoves, setCoachedMoves] = useState<CoachedMove[]>([])
   const [summary, setSummary] = useState<GameSummary | null>(null)
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress | null>(null)
@@ -60,7 +58,6 @@ export default function App() {
     const parsed = parseGame(game.pgn)
     setParsedGame(parsed)
     setCurrentPly(0)
-    setEvals(null)
     setCoachedMoves([])
     setSummary(null)
     setAnalysisProgress(null)
@@ -80,7 +77,6 @@ export default function App() {
       .analyzeGame(parsed.fenAtPly, depth)
       .then((results) => {
         if (cancelled) return
-        setEvals(results)
         const { coachedMoves: cm, summary: s } = coachGame(parsed.moves, results)
         setCoachedMoves(cm)
         setSummary(s)

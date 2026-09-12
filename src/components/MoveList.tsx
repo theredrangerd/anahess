@@ -25,7 +25,9 @@ export function MoveList({ moves, coachedMoves, currentPly, onSelectPly }: MoveL
         return (
           <li key={ply}>
             <button
-              className={`${ply === currentPly ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
+              // currentPly is a "plies shown" count (0 = starting position), so the
+              // move actually on the board is currentPly - 1.
+              className={`${ply === currentPly - 1 ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
               onClick={() => onSelectPly(ply)}
             >
               {ply % 2 === 0 ? `${ply / 2 + 1}. ` : ''}
