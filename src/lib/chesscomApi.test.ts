@@ -53,4 +53,27 @@ describe('fetchRecentGames', () => {
 
     await expect(fetchRecentGames('alice', 1)).rejects.toThrow('500')
   })
+
+  it('fetches multiple months and returns games sorted by end_time descending', async () => {
+    const game1 = mockGame({ end_time: 1_700_000_000 }) // older game from first month
+    const game2 = mockGame({ end_time: 1_700_000_100 }) // newer game from second month
+
+    global.fetch = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ games: [game1] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ games: [game2] }),
+      }) as unknown as typeof fetch
+
+    const result = await fetchRecentGames('alice', 2)
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(result).toHaveLength(2)
+    // Verify sort by end_time descending (most recent first)
+    expect(result[0].end_time).toBe(1_700_000_100)
+    expect(result[1].end_time).toBe(1_700_000_000)
+  })
 })
