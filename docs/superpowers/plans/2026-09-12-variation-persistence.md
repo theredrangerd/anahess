@@ -1416,13 +1416,13 @@ git commit -m "feat: render the move tree with nested variations in MoveList"
 **Files:**
 - Modify: `docs/backlog.md`
 
-- [ ] **Step 1: Run the full automated check**
+- [x] **Step 1: Run the full automated check**
 
 Run: `npm test && npx tsc -b && npm run build`
 Expected: all tests pass, typecheck is clean, build succeeds. Delete the `dist/` build output
 afterward (`rm -rf dist`) — it's a build artifact, not something to commit.
 
-- [ ] **Step 2: Manually verify against a real game (dev server + browser)**
+- [x] **Step 2: Manually verify against a real game (dev server + browser)**
 
 Run: `npm run dev`, open the app, load a real username's games, select a game, and check:
 - The board accepts drag-and-drop moves once a game is loaded.
@@ -1435,7 +1435,7 @@ Run: `npm run dev`, open the app, load a real username's games, select a game, a
   progress message) and the variation played earlier is still there in the move list.
 - Selecting a *different, never-opened* game still goes through normal Stockfish analysis.
 
-- [ ] **Step 3: Update the backlog**
+- [x] **Step 3: Update the backlog**
 
 Move backlog item "No variation exploration from a saved game" from `## Open` /
 `### Needs fix` to `## Done` in `docs/backlog.md`, following the file's existing convention
@@ -1443,7 +1443,7 @@ Move backlog item "No variation exploration from a saved game" from `## Open` /
 shipped, plus the commit it landed in). Renumber any remaining `#### N.` items in `## Open` so
 they stay sequential, same as was done in the previous backlog update.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add docs/backlog.md
