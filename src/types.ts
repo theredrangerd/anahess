@@ -37,3 +37,8 @@ export interface GameSummary {
   inaccuracies: number
   summaryText: string
 }
+
+export interface AnalysisProgress {
+  completed: number
+  total: number
+}
