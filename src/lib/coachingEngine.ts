@@ -13,8 +13,10 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
 /** Signed centipawn loss for the side to move, relative to the position before their move. */
 function centipawnLoss(prevEvalCp: number, currentEvalCp: number, whiteToMove: boolean): number {
   const swing = currentEvalCp - prevEvalCp
-  // Loss is always computed as negative of the swing: positive loss means the position worsened.
-  return -swing
+  // evalCp is always from White's perspective. A White move loses value when the
+  // eval drops (swing negative) -> loss = -swing. A Black move loses value when the
+  // eval rises (swing positive, i.e. gets better for White / worse for Black) -> loss = swing.
+  return whiteToMove ? -swing : swing
 }
 
 function tagForLoss(loss: number, isBestMove: boolean): MoveTag {
@@ -70,7 +72,8 @@ export function coachGame(
     const currentEval = evals[ply]
     const loss = centipawnLoss(prevEvalCp, currentEval.evalCp, whiteToMove)
     const missedMate = currentEval.mate !== undefined && currentEval.mate < 0
-    const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, loss <= 0)
+    const isBestMove = san === currentEval.bestMove
+    const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
 
     return { ply, tag, explanation: explanationFor(tag, san) }
   })
