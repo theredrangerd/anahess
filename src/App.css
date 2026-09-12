@@ -82,6 +82,24 @@
   font-weight: 600;
 }
 
+.game-termination {
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+
+.outcome-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.05rem 0.4rem;
+  border-radius: 3px;
+  margin-right: 0.3rem;
+}
+
+.outcome-win { background: #d4f4dd; color: #1e7e34; }
+.outcome-loss { background: #fbdcdc; color: #c0392b; }
+.outcome-draw { background: #e6e6e6; color: #555; }
+
 .tag-blunder { color: #c0392b; font-weight: bold; }
 .tag-mistake { color: #d35400; }
 .tag-inaccuracy { color: #f39c12; }
