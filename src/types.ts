@@ -16,3 +16,24 @@ export interface ParsedGame {
   fenAtPly: string[]
   metadata: { white: string; black: string; result: string; date: string }
 }
+
+export interface EvalResult {
+  evalCp: number
+  bestMove: string
+  mate?: number
+}
+
+export type MoveTag = 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
+
+export interface CoachedMove {
+  ply: number
+  tag: MoveTag
+  explanation: string
+}
+
+export interface GameSummary {
+  blunders: number
+  mistakes: number
+  inaccuracies: number
+  summaryText: string
+}
