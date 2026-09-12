@@ -100,6 +100,18 @@
 .outcome-loss { background: #fbdcdc; color: #c0392b; }
 .outcome-draw { background: #e6e6e6; color: #555; }
 
+.variation {
+  list-style: none;
+  width: 100%;
+}
+
+.variation-line {
+  margin: 0.15rem 0 0.15rem 1rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid rgba(0, 0, 0, 0.15);
+  max-height: none;
+}
+
 .tag-blunder { color: #c0392b; font-weight: bold; }
 .tag-mistake { color: #d35400; }
 .tag-inaccuracy { color: #f39c12; }
