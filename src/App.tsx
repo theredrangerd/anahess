@@ -35,6 +35,7 @@ export default function App() {
   const [summary, setSummary] = useState<GameSummary | null>(null)
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress | null>(null)
   const [engineUnavailable, setEngineUnavailable] = useState(false)
+  const [parseError, setParseError] = useState(false)
 
   async function handleUsernameSubmit(name: string) {
     localStorage.setItem(USERNAME_STORAGE_KEY, name)
@@ -42,6 +43,7 @@ export default function App() {
     setFetchState('loading')
     setSelectedIndex(null)
     setParsedGame(null)
+    setParseError(false)
     try {
       const fetched = await fetchRecentGames(name)
       setGames(fetched)
@@ -53,6 +55,7 @@ export default function App() {
 
   useEffect(() => {
     if (selectedIndex === null) return
+    let cancelled = false
     const game = games[selectedIndex]
     const parsed = parseGame(game.pgn)
     setParsedGame(parsed)
@@ -62,25 +65,36 @@ export default function App() {
     setSummary(null)
     setAnalysisProgress(null)
     setEngineUnavailable(false)
+    setParseError(!parsed)
 
     if (!parsed) return
 
     const engine = new StockfishEngine()
-    engine.onProgress(setAnalysisProgress)
+    engine.onProgress((progress) => {
+      if (cancelled) return
+      setAnalysisProgress(progress)
+    })
     const depth = analysisDepthFor(isMobile())
 
     engine
       .analyzeGame(parsed.fenAtPly, depth)
       .then((results) => {
+        if (cancelled) return
         setEvals(results)
         const { coachedMoves: cm, summary: s } = coachGame(parsed.moves, results)
         setCoachedMoves(cm)
         setSummary(s)
       })
-      .catch(() => setEngineUnavailable(true))
+      .catch(() => {
+        if (cancelled) return
+        setEngineUnavailable(true)
+      })
       .finally(() => engine.terminate())
 
-    return () => engine.terminate()
+    return () => {
+      cancelled = true
+      engine.terminate()
+    }
   }, [selectedIndex, games])
 
   const currentFen = useMemo(() => {
@@ -105,6 +119,12 @@ export default function App() {
       )}
       {fetchState === 'loaded' && (
         <GameList games={games} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />
+      )}
+
+      {parseError && (
+        <p className="error">
+          This game couldn't be loaded — it may have been aborted or is in an unsupported format.
+        </p>
       )}
 
       {parsedGame && (
