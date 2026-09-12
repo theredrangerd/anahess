@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { uciToSan, parseUciLines } from './stockfishEngine'
+import { uciToSan, parseUciLines, normalizeToWhitePerspective } from './stockfishEngine'
 
 describe('parseUciLines', () => {
   it('extracts centipawn eval and best move', () => {
@@ -12,6 +12,66 @@ describe('parseUciLines', () => {
   it('extracts a mate score', () => {
     const result = parseUciLines(['info depth 12 score mate 3 pv e2e4', 'bestmove e2e4'])
     expect(result.mate).toBe(3)
+  })
+
+  it('clears a stale mate score when a later info line reports a cp score', () => {
+    // The engine can report a mate at a shallow depth and then walk it back at
+    // a deeper iteration. The last score line must win for `mate` just as it
+    // already does for `evalCp`.
+    const result = parseUciLines([
+      'info depth 6 score mate 3 pv e2e4',
+      'info depth 18 score cp 42 pv e2e4',
+      'bestmove e2e4',
+    ])
+    expect(result.mate).toBeUndefined()
+    expect(result.evalCp).toBe(42)
+  })
+
+  it('keeps a mate score that appears after an earlier cp score', () => {
+    const result = parseUciLines([
+      'info depth 6 score cp 42 pv e2e4',
+      'info depth 18 score mate 2 pv e2e4',
+      'bestmove e2e4',
+    ])
+    expect(result.mate).toBe(2)
+  })
+})
+
+describe('normalizeToWhitePerspective', () => {
+  const whiteToMoveFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+  const blackToMoveFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'
+
+  it('leaves a White-to-move position unchanged', () => {
+    expect(normalizeToWhitePerspective(whiteToMoveFen, { evalCp: 35 })).toEqual({
+      evalCp: 35,
+      mate: undefined,
+    })
+    expect(normalizeToWhitePerspective(whiteToMoveFen, { evalCp: -120, mate: -4 })).toEqual({
+      evalCp: -120,
+      mate: -4,
+    })
+  })
+
+  it('negates the cp score for a Black-to-move position', () => {
+    // Raw UCI +250 with Black to move means Black is winning -> -250 for White.
+    expect(normalizeToWhitePerspective(blackToMoveFen, { evalCp: 250 })).toEqual({
+      evalCp: -250,
+      mate: undefined,
+    })
+    expect(normalizeToWhitePerspective(blackToMoveFen, { evalCp: -80 }).evalCp).toBe(80)
+  })
+
+  it('negates the mate score for a Black-to-move position', () => {
+    // Raw "mate 3" with Black to move = Black mates in 3 = -3 for White.
+    expect(normalizeToWhitePerspective(blackToMoveFen, { evalCp: 0, mate: 3 })).toEqual({
+      evalCp: -0,
+      mate: -3,
+    })
+    expect(normalizeToWhitePerspective(blackToMoveFen, { evalCp: 0, mate: -2 }).mate).toBe(2)
+  })
+
+  it('leaves an absent mate score absent', () => {
+    expect(normalizeToWhitePerspective(blackToMoveFen, { evalCp: 10 }).mate).toBeUndefined()
   })
 })
 

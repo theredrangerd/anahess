@@ -18,8 +18,14 @@ export interface ParsedGame {
 }
 
 export interface EvalResult {
+  /** Centipawn evaluation, ALWAYS from White's perspective (positive = White better). */
   evalCp: number
+  /** Engine's best move (SAN) for the evaluated position. */
   bestMove: string
+  /**
+   * Forced-mate distance when present, ALWAYS from White's perspective:
+   * positive = White mates in N, negative = Black mates in N.
+   */
   mate?: number
 }
 
