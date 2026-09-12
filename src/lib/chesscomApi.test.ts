@@ -20,7 +20,7 @@ describe('fetchRecentGames', () => {
 
   it('fetches the current month archive and returns its games', async () => {
     const games = [mockGame()]
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ games }),
     }) as unknown as typeof fetch
@@ -33,7 +33,7 @@ describe('fetchRecentGames', () => {
   })
 
   it('skips months that 404 (no games that month) without throwing', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 404,
       json: async () => ({}),
@@ -45,7 +45,7 @@ describe('fetchRecentGames', () => {
   })
 
   it('throws on a non-404 error response', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+    globalThis.fetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
       json: async () => ({}),
@@ -58,7 +58,7 @@ describe('fetchRecentGames', () => {
     const game1 = mockGame({ end_time: 1_700_000_000 }) // older game from first month
     const game2 = mockGame({ end_time: 1_700_000_100 }) // newer game from second month
 
-    global.fetch = vi.fn()
+    globalThis.fetch = vi.fn()
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ games: [game1] }),
