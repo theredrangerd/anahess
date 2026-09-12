@@ -100,15 +100,17 @@ export default function App() {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (isEditableTarget(event.target)) return
-      const next = nextPlyForKey(event.key, currentPly, parsedGame!.moves.length)
-      if (next === null) return
-      event.preventDefault()
-      setCurrentPly(next)
+      setCurrentPly((prev) => {
+        const next = nextPlyForKey(event.key, prev, parsedGame!.moves.length)
+        if (next === null) return prev
+        event.preventDefault()
+        return next
+      })
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [parsedGame, currentPly])
+  }, [parsedGame])
 
   const currentFen = useMemo(() => {
     if (!parsedGame) return 'start'
