@@ -1,21 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { uciToSan } from './stockfishEngine'
-
-// Mirrors the parsing logic in evaluateFen — kept as a small pure helper
-// so it's unit-testable without a real worker.
-function parseUciLines(lines: string[]): { evalCp: number; bestMove: string; mate?: number } {
-  let evalCp = 0
-  let mate: number | undefined
-  for (const line of lines) {
-    const cpMatch = line.match(/score cp (-?\d+)/)
-    const mateMatch = line.match(/score mate (-?\d+)/)
-    if (cpMatch) evalCp = Number(cpMatch[1])
-    if (mateMatch) mate = Number(mateMatch[1])
-  }
-  const bestLine = lines.find((l) => l.startsWith('bestmove'))
-  const bestMove = bestLine?.split(' ')[1] ?? ''
-  return { evalCp, bestMove, mate }
-}
+import { uciToSan, parseUciLines } from './stockfishEngine'
 
 describe('parseUciLines', () => {
   it('extracts centipawn eval and best move', () => {
