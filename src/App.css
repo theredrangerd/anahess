@@ -8,6 +8,21 @@
   font-family: system-ui, sans-serif;
 }
 
+.back-button {
+  align-self: flex-start;
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #2c3e50;
+  border-radius: 4px;
+  padding: 0.4rem 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.back-button:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
 .game-view {
   display: flex;
   flex-direction: row;
