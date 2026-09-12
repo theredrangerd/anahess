@@ -71,8 +71,18 @@ export function coachGame(
     const prevEvalCp = evals[ply - 1]?.evalCp ?? 0
     const currentEval = evals[ply]
     const loss = centipawnLoss(prevEvalCp, currentEval.evalCp, whiteToMove)
-    const missedMate = currentEval.mate !== undefined && currentEval.mate < 0
-    const isBestMove = san === currentEval.bestMove
+    // `mate` is White-perspective (see EvalResult). After White's move, a
+    // negative mate means Black now has a forced mate; after Black's move, a
+    // positive mate means White now has one. Either way the mover handed the
+    // opponent a forced mate -> blunder.
+    const missedMate =
+      currentEval.mate !== undefined &&
+      ((whiteToMove && currentEval.mate < 0) || (!whiteToMove && currentEval.mate > 0))
+    // evals[ply] describes the position AFTER this move, so its bestMove is
+    // advice for the opponent. The move the engine wanted played AT this ply
+    // is the bestMove of the position BEFORE it: evals[ply - 1]. (ply >=
+    // BOOK_PLY_COUNT here, so ply - 1 always exists.)
+    const isBestMove = san === evals[ply - 1]?.bestMove
     const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
 
     return { ply, tag, explanation: explanationFor(tag, san) }

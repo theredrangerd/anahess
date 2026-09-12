@@ -56,12 +56,28 @@ describe('coachGame', () => {
     expect(['best', 'good']).toContain(coachedMoves[9].tag)
   })
 
-  it('tags the exact engine best move as best', () => {
-    const moves = [...Array(9).fill('e4'), 'e4'] // ply 9's played move matches bestMove ('e4')
+  // The best-move comparison must consult evals[ply - 1].bestMove — the engine's
+  // recommendation for the position BEFORE the move — not evals[ply].bestMove,
+  // which is advice for the opponent's reply. These two tests deliberately give
+  // evals[8] and evals[9] DIFFERENT bestMove values so the wrong index fails.
+  it('tags the move as best when it matches the previous position\'s engine best move', () => {
+    const moves = [...Array(9).fill('e4'), 'Bc4']
     const evals = evalSeq([...Array(9).fill(20), 25])
-    const { coachedMoves } = coachGame(moves, evals)
+    evals[8] = { evalCp: 20, bestMove: 'Bc4' } // engine's advice AT ply 9
+    evals[9] = { evalCp: 25, bestMove: 'Nf6' } // advice for the opponent's reply
 
+    const { coachedMoves } = coachGame(moves, evals)
     expect(coachedMoves[9].tag).toBe('best')
+  })
+
+  it('does not tag the move as best when it only matches the following position\'s best move', () => {
+    const moves = [...Array(9).fill('e4'), 'Nf6']
+    const evals = evalSeq([...Array(9).fill(20), 25])
+    evals[8] = { evalCp: 20, bestMove: 'Bc4' } // engine wanted Bc4 at ply 9
+    evals[9] = { evalCp: 25, bestMove: 'Nf6' } // Nf6 is advice for the REPLY, not this move
+
+    const { coachedMoves } = coachGame(moves, evals)
+    expect(coachedMoves[9].tag).toBe('good')
   })
 
   it('tags a small-loss move that differs from the engine best move as good, not best', () => {
@@ -95,15 +111,47 @@ describe('coachGame', () => {
     expect(coachedMoves[9].tag).toBe('good')
   })
 
-  it('tags a move as a blunder when it allows a forced mate, regardless of centipawn swing', () => {
+  // `mate` is White-perspective (see EvalResult). "You handed the opponent a
+  // forced mate" is therefore mate < 0 after a White move and mate > 0 after a
+  // Black move — the direction depends on who just moved.
+  it('tags a White move as a blunder when it leaves Black a forced mate (mate < 0)', () => {
+    // ply 8 is even -> White just moved. evals[8] describes the position after it.
     const moves = Array(10).fill('e4')
-    const cps = [...Array(9).fill(20), 25]
-    const evals: EvalResult[] = cps.map((evalCp) => ({ evalCp, bestMove: 'e4' }))
-    evals[9] = { evalCp: 25, bestMove: 'e4', mate: -3 }
+    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), 25, 25])
+    evals[8] = { evalCp: 25, bestMove: 'e4', mate: -3 }
+    const { coachedMoves, summary } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].tag).toBe('blunder')
+    expect(summary.blunders).toBe(1)
+  })
+
+  it('tags a Black move as a blunder when it leaves White a forced mate (mate > 0)', () => {
+    // ply 9 is odd -> Black just moved.
+    const moves = Array(10).fill('e4')
+    const evals: EvalResult[] = evalSeq([...Array(9).fill(20), 25])
+    evals[9] = { evalCp: 25, bestMove: 'e4', mate: 3 }
     const { coachedMoves, summary } = coachGame(moves, evals)
 
     expect(coachedMoves[9].tag).toBe('blunder')
     expect(summary.blunders).toBe(1)
+  })
+
+  it('does not tag a blunder when the mover is the one delivering the forced mate', () => {
+    // ply 8 (White just moved) with a White-perspective mate of +3 means WHITE
+    // has the forced mate — that is a great move, not a blunder.
+    const moves = Array(10).fill('e4')
+    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), 25, 25])
+    evals[8] = { evalCp: 25, bestMove: 'e4', mate: 3 }
+    const { coachedMoves, summary } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].tag).not.toBe('blunder')
+    expect(summary.blunders).toBe(0)
+
+    // ...and symmetrically for Black: mate < 0 after a Black move is Black mating.
+    const blackEvals: EvalResult[] = evalSeq([...Array(9).fill(20), 25])
+    blackEvals[9] = { evalCp: 25, bestMove: 'e4', mate: -3 }
+    const black = coachGame(moves, blackEvals)
+    expect(black.coachedMoves[9].tag).not.toBe('blunder')
   })
 
   it('produces an encouraging summary mentioning blunder count', () => {
