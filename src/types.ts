@@ -10,3 +10,9 @@ export interface ChesscomGame {
   white: { username: string; result: string }
   black: { username: string; result: string }
 }
+
+export interface ParsedGame {
+  moves: string[]
+  fenAtPly: string[]
+  metadata: { white: string; black: string; result: string; date: string }
+}
