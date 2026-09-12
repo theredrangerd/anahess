@@ -1240,7 +1240,7 @@ git commit -m "feat: rewire App to the tree model and IndexedDB persistence"
 repo's existing convention — the tree logic it walks is already covered by
 `gameTree.test.ts`). Verify this task via the typechecker and Task 10's manual pass.
 
-- [ ] **Step 1: Rewrite `MoveList` to walk the tree recursively**
+- [x] **Step 1: Rewrite `MoveList` to walk the tree recursively**
 
 ```tsx
 // src/components/MoveList.tsx
@@ -1319,7 +1319,7 @@ export function MoveList({ tree, currentNodeId, onSelectNode }: MoveListProps) {
 }
 ```
 
-- [ ] **Step 2: Add a style for nested variation lines**
+- [x] **Step 2: Add a style for nested variation lines**
 
 Add to `src/App.css`, near the existing `.move-list`/`.game-list` rules:
 
@@ -1337,13 +1337,13 @@ Add to `src/App.css`, near the existing `.move-list`/`.game-list` rules:
 }
 ```
 
-- [ ] **Step 3: Run the typechecker and full test suite**
+- [x] **Step 3: Run the typechecker and full test suite**
 
 Run: `npx tsc -b && npm test`
 Expected: `tsc -b` reports no errors; all tests pass (this task adds no new unit tests of its
 own, per the file-header note above, but must not break any existing ones).
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/components/MoveList.tsx src/App.css
