@@ -1,26 +1,47 @@
 import { describe, it, expect } from 'vitest'
-import { isEditableTarget, nextPlyForKey } from './moveNavigation'
+import { isEditableTarget, nextNodeForKey } from './moveNavigation'
+import { createTreeFromMainline, addMove, getMainlinePath } from './gameTree'
 
-describe('nextPlyForKey', () => {
-  it('moves forward one ply on ArrowRight', () => {
-    expect(nextPlyForKey('ArrowRight', 2, 10)).toBe(3)
+const FEN_1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+const FEN_2 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+const FEN_AFTER_C5 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+
+describe('nextNodeForKey', () => {
+  it('moves to the child node on ArrowRight', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowRight', tree, tree.rootId)).toBe(mainline[0].id)
   })
 
-  it('moves backward one ply on ArrowLeft', () => {
-    expect(nextPlyForKey('ArrowLeft', 2, 10)).toBe(1)
+  it('moves to the parent node on ArrowLeft', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowLeft', tree, mainline[0].id)).toBe(tree.rootId)
   })
 
-  it('clamps at the last ply on ArrowRight', () => {
-    expect(nextPlyForKey('ArrowRight', 10, 10)).toBe(10)
+  it('stays put on ArrowLeft at the root', () => {
+    const tree = createTreeFromMainline(['e4'], [FEN_1])
+    expect(nextNodeForKey('ArrowLeft', tree, tree.rootId)).toBe(tree.rootId)
   })
 
-  it('clamps at the starting position on ArrowLeft', () => {
-    expect(nextPlyForKey('ArrowLeft', 0, 10)).toBe(0)
+  it('stays put on ArrowRight at the end of the line', () => {
+    const tree = createTreeFromMainline(['e4'], [FEN_1])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowRight', tree, mainline[0].id)).toBe(mainline[0].id)
+  })
+
+  it('follows the first child, even into a variation, on ArrowRight', () => {
+    let tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    const variation = addMove(tree, mainline[0].id, 'c5', FEN_AFTER_C5)
+    tree = variation.tree
+    // The mainline move (e5) was added first, so it's still childIds[0].
+    expect(nextNodeForKey('ArrowRight', tree, mainline[0].id)).toBe(mainline[1].id)
   })
 
   it('returns null for keys other than the arrow keys', () => {
-    expect(nextPlyForKey('ArrowUp', 2, 10)).toBeNull()
-    expect(nextPlyForKey('a', 2, 10)).toBeNull()
+    const tree = createTreeFromMainline(['e4'], [FEN_1])
+    expect(nextNodeForKey('a', tree, tree.rootId)).toBeNull()
   })
 })
 

@@ -747,7 +747,7 @@ git commit -m "feat: add IndexedDB-backed save/load for analyzed games"
 - Produces: `nextNodeForKey(key, tree, currentNodeId): string | null` (replaces
   `nextPlyForKey`) — used by `App.tsx` (Task 8). `isEditableTarget` is unchanged.
 
-- [ ] **Step 1: Replace the ply-based tests with node-based ones**
+- [x] **Step 1: Replace the ply-based tests with node-based ones**
 
 ```ts
 // src/lib/moveNavigation.test.ts
@@ -823,12 +823,12 @@ describe('isEditableTarget', () => {
 })
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `npm test -- src/lib/moveNavigation.test.ts`
 Expected: FAIL — `nextNodeForKey is not exported`
 
-- [ ] **Step 3: Replace `nextPlyForKey` with `nextNodeForKey`**
+- [x] **Step 3: Replace `nextPlyForKey` with `nextNodeForKey`**
 
 ```ts
 // src/lib/moveNavigation.ts
@@ -868,12 +868,12 @@ export function nextNodeForKey(key: string, tree: GameTree, currentNodeId: strin
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npm test -- src/lib/moveNavigation.test.ts`
 Expected: PASS (11 tests)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/moveNavigation.ts src/lib/moveNavigation.test.ts
