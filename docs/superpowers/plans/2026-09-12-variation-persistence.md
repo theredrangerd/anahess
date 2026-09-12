@@ -344,7 +344,7 @@ git commit -m "feat: add tryMove for validating board drag-and-drop moves"
   `attachCoaching(tree, nodeId, coaching): GameTree` — all used by `App.tsx` (Task 8) and
   `MoveList.tsx` (Task 9).
 
-- [ ] **Step 1: Add the tree types to `src/types.ts`**
+- [x] **Step 1: Add the tree types to `src/types.ts`**
 
 Add after the existing `EvalResult`/`MoveTag`/`CoachedMove` definitions:
 
@@ -377,7 +377,7 @@ export interface GameTree {
 }
 ```
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
 ```ts
 // src/lib/gameTree.test.ts
@@ -472,12 +472,12 @@ describe('attachEval and attachCoaching', () => {
 })
 ```
 
-- [ ] **Step 3: Run tests to verify they fail**
+- [x] **Step 3: Run tests to verify they fail**
 
 Run: `npm test -- src/lib/gameTree.test.ts`
 Expected: FAIL — `Failed to resolve import "./gameTree"`
 
-- [ ] **Step 4: Write the implementation**
+- [x] **Step 4: Write the implementation**
 
 ```ts
 // src/lib/gameTree.ts
@@ -597,12 +597,12 @@ export function attachCoaching(tree: GameTree, nodeId: string, coached: MoveCoac
 }
 ```
 
-- [ ] **Step 5: Run tests to verify they pass**
+- [x] **Step 5: Run tests to verify they pass**
 
 Run: `npm test -- src/lib/gameTree.test.ts`
 Expected: PASS (7 tests)
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/types.ts src/lib/gameTree.ts src/lib/gameTree.test.ts
