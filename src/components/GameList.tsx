@@ -31,7 +31,7 @@ export function GameList({ games, username, selectedIndex, onSelect }: GameListP
               className={index === selectedIndex ? 'selected' : ''}
               onClick={() => onSelect(index)}
             >
-              {outcome && <span className={`outcome-badge outcome-${outcome}`}>{OUTCOME_LABEL[outcome]}</span>}{' '}
+              {outcome && <span className={`outcome-badge outcome-${outcome}`}>{OUTCOME_LABEL[outcome]}</span>}
               {game.white.username} vs {game.black.username} — {date} ({game.time_control})
             </button>
           </li>
