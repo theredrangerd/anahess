@@ -897,7 +897,7 @@ has never had its own test file (it's a thin wrapper around `react-chessboard`);
 validation itself is already covered by `chessMove.test.ts` (Task 3). Verify this task by
 running the app (see Task 8's manual verification) once move handling is wired up.
 
-- [ ] **Step 1: Add interactive props to `Board`**
+- [x] **Step 1: Add interactive props to `Board`**
 
 ```tsx
 // src/components/Board.tsx
@@ -923,7 +923,7 @@ export function Board({ fen, interactive, onMoveAttempt }: BoardProps) {
 }
 ```
 
-- [ ] **Step 2: Run the typechecker**
+- [x] **Step 2: Run the typechecker**
 
 Run: `npx tsc -b`
 Expected: fails here, because `App.tsx` (not yet updated) still calls `<Board fen={...} />`
@@ -931,7 +931,7 @@ without the new required props. This is expected at this point in the plan — T
 `App.tsx`'s call site. Confirm the *only* error reported is the missing-props error on the
 `<Board>` usage in `App.tsx`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add src/components/Board.tsx
