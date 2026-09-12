@@ -246,7 +246,7 @@ git commit -m "feat: add minimal IndexedDB get/set/delete wrapper"
 - Produces: `tryMove(fen: string, from: string, to: string): { san: string; fen: string } | null`
   — used by `App.tsx` (Task 8) to handle board drag-and-drop.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // src/lib/chessMove.test.ts
@@ -272,19 +272,21 @@ describe('tryMove', () => {
   })
 
   it('auto-promotes a pawn reaching the last rank to a queen', () => {
-    const fen = '4k3/P7/8/8/8/8/8/4K3 w - - 0 1'
+    // Black king on b1 (not on a8's rank/file/diagonal) so promoting doesn't
+    // also deliver check, keeping the expected SAN free of a trailing "+".
+    const fen = '8/P7/8/8/8/8/8/1k2K3 w - - 0 1'
     const result = tryMove(fen, 'a7', 'a8')
     expect(result?.san).toBe('a8=Q')
   })
 })
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `npm test -- src/lib/chessMove.test.ts`
 Expected: FAIL — `Failed to resolve import "./chessMove"`
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```ts
 // src/lib/chessMove.ts
@@ -312,12 +314,12 @@ export function tryMove(fen: string, from: string, to: string): MoveAttempt | nu
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npm test -- src/lib/chessMove.test.ts`
 Expected: PASS (4 tests)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/chessMove.ts src/lib/chessMove.test.ts
