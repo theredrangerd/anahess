@@ -48,3 +48,30 @@ export interface AnalysisProgress {
   completed: number
   total: number
 }
+
+export interface MoveCoaching {
+  tag: MoveTag
+  explanation: string
+}
+
+export interface MoveNode {
+  id: string
+  parentId: string | null
+  /** null only for the root node — no move led to the starting position. */
+  san: string | null
+  /** Position AFTER this node's move (root: the starting position). */
+  fen: string
+  /** True for nodes on the game's actually-played line. */
+  isMainline: boolean
+  /** More than one child here means this node is a branch point. */
+  childIds: string[]
+  /** Set only for mainline nodes, once Stockfish has analyzed the game. */
+  eval?: EvalResult
+  /** Set only for mainline nodes, once Stockfish has analyzed the game. */
+  coached?: MoveCoaching
+}
+
+export interface GameTree {
+  rootId: string
+  nodes: Record<string, MoveNode>
+}
