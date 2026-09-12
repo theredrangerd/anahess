@@ -12,11 +12,21 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Needs fix
 
-_(none currently)_
+#### 1. Stockfish engine throws on cleanup when a game is switched away from mid-analysis
+Rapidly selecting a different game while Stockfish is still analyzing the previous one throws
+`TypeError: Cannot read properties of null (reading 'removeEventListener')` from
+`stockfishEngine.ts`'s cleanup path (console error, not user-visible, but a real unhandled
+exception). Found incidentally while testing game-switching for the game-view-navigation fix;
+pre-existing, unrelated to that change.
+- **Area:** engine analysis (`src/lib/stockfishEngine.ts`)
+- **Options:**
+  1. **Guard the cleanup path** — null-check the worker reference before calling
+     `removeEventListener` in `cleanup`/`rejectAndCleanup`, so a termination that races with a
+     pending rejection doesn't throw. Small, targeted fix.
 
 ### Backlog / lower priority
 
-#### 1. Stockfish eval score isn't visualized
+#### 2. Stockfish eval score isn't visualized
 The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
 - **Area:** engine analysis / board UI
 - **Options:**
@@ -26,7 +36,7 @@ The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
   2. **Numeric badge only** — just show the current eval number (e.g. "+1.4") near the move
      list, no bar graphic. Much less UI work, sacrifices the at-a-glance visual read a bar gives.
 
-#### 2. Move-quality feedback messages are too shallow/repetitive
+#### 3. Move-quality feedback messages are too shallow/repetitive
 Feedback like "Congrats, that was the best move the engine found" repeats for many moves with
 little variation.
 - **Area:** coaching feedback / engine commentary
@@ -40,7 +50,7 @@ little variation.
      and a new dependency for what's otherwise a client-side/offline tool — likely overkill
      here.
 
-#### 3. Overall aesthetic is too bare-bones/minimalist
+#### 4. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
@@ -58,13 +68,17 @@ Selecting a game now switches into a dedicated game view (search form/list step 
 of rendering below the full game list. Added a "← Back to games" button, and wired game
 selection into browser history (`pushState`/`popstate`) so the browser's native Back/Forward
 buttons also navigate between the list and the game view.
-- Commit: `3e375e3` on `anahess-v1-implementation`
+- Commit: `8b41cd3` on `main`. (This was originally implemented in `3e375e3` on
+  `anahess-v1-implementation`, but that commit was made *after* PR #1 had already merged that
+  branch — nobody opened a follow-up PR, so it sat orphaned and never actually shipped, despite
+  this file previously (incorrectly) citing it as done. Re-ported into the current tree-based
+  model.)
 
 ### Board always shown from White's perspective, even when the player was Black
 Board orientation is now derived from which color the searched player was in the selected game
 (compares `username` against `black.username`, case-insensitive) and passed through to
 `react-chessboard`'s `boardOrientation` prop.
-- Commit: `3e375e3` on `anahess-v1-implementation`
+- Commit: `8b41cd3` on `main`. (Same re-port as above — see that entry.)
 
 ### Arrow key navigation doesn't work on the board
 `ArrowLeft`/`ArrowRight` now step backward/forward through the loaded game's moves via a
