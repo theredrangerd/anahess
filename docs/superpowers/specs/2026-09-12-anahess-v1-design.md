@@ -24,6 +24,8 @@ is built in v1 — that's out of scope until there's a reason to build it.
 - Auto-run Stockfish analysis on every game on load, flagging blunders/mistakes/inaccuracies.
 - Present coaching feedback in beginner-friendly plain language, not raw eval numbers.
 - Zero hosting cost / zero backend — fully static, client-only deployment.
+- Installable as an app icon on both phone and laptop (via a web app manifest), not just
+  usable as a browser tab.
 
 ## Non-goals (v1)
 
@@ -167,8 +169,17 @@ look at those," rather than a bare stat dump.
 - **Performance**: Stockfish depth drops to ~8 on mobile (see Stockfish integration details
   above) to keep analysis time and battery/heat impact reasonable on phone hardware, which
   is weaker and throttles harder under load than a laptop.
-- **Not in scope for v1**: native app wrapper, offline support, push notifications — it's
-  just a website that works reasonably on a phone browser.
+- **Installable as an app (PWA manifest)**: a `manifest.json` (app name, theme color, and
+  icons at standard sizes) plus a `<link rel="manifest">` in `index.html` makes the site a
+  proper installable web app: "Add to Home Screen" on phone produces a real app icon that
+  opens in a standalone window (no browser address bar), and desktop Chrome/Edge shows an
+  "Install" option in the address bar that does the same on a laptop. No service worker and
+  no offline caching are added — the manifest alone is enough for the installable-app
+  experience; it still requires network access to fetch games each visit, same as opening it
+  in a browser tab. This is a static file plus a couple of icon images, not a change to the
+  app's architecture.
+- **Not in scope for v1**: offline support, push notifications, background sync — installing
+  it as an app changes how it looks/opens, not what it can do without a network connection.
 
 ## Tech stack summary
 
@@ -176,4 +187,5 @@ look at those," rather than a bare stat dump.
 - `chess.js` for PGN parsing / move validation / FEN generation
 - `react-chessboard` for the interactive board UI
 - Stockfish WASM (single-threaded build) in a Web Worker
+- Web app manifest (`manifest.json`) for installable-app support on phone and laptop
 - No backend, no database, no auth
