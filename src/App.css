@@ -1,0 +1,98 @@
+/* src/App.css */
+.app {
+  display: flex;
+  flex-direction: column;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+}
+
+.game-view {
+  display: flex;
+  flex-direction: row;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.board-wrapper {
+  flex: 1 1 400px;
+  max-width: 480px;
+}
+
+.side-panels {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Both lists supply their own numbering/labels, so suppress browser markers.
+   (.move-list renders its own "1. " move-number prefix; without this the
+   <ol> marker doubled it up, e.g. "1. | 1. e4".) */
+.move-list,
+.game-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.move-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.move-list button,
+.game-list button {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.15rem 0.4rem;
+  text-align: left;
+}
+
+.game-list button {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+}
+
+.move-list button:hover,
+.game-list button:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Currently displayed move in the move list. Deliberately does NOT set
+   `color`, so the per-move .tag-* colors stay visible. */
+.move-list button.current {
+  background: #ffe9b0;
+  border-color: #2c3e50;
+  font-weight: 700;
+}
+
+/* Selected game in the game list. */
+.game-list button.selected {
+  background: #eaf2fb;
+  border-color: #2c3e50;
+  font-weight: 600;
+}
+
+.tag-blunder { color: #c0392b; font-weight: bold; }
+.tag-mistake { color: #d35400; }
+.tag-inaccuracy { color: #f39c12; }
+.tag-good, .tag-best { color: #27ae60; }
+.tag-book { color: inherit; }
+
+@media (max-width: 768px) {
+  .game-view {
+    flex-direction: column;
+  }
+  .board-wrapper {
+    max-width: 100%;
+  }
+}
