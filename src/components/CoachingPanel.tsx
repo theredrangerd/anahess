@@ -1,9 +1,9 @@
 // src/components/CoachingPanel.tsx
-import type { GameSummary, CoachedMove, AnalysisProgress } from '../types'
+import type { GameSummary, MoveCoaching, AnalysisProgress } from '../types'
 
 interface CoachingPanelProps {
   summary: GameSummary | null
-  currentMoveTag: CoachedMove | null
+  currentMoveTag: MoveCoaching | null
   analysisProgress: AnalysisProgress | null
   engineUnavailable: boolean
 }
