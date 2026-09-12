@@ -1228,6 +1228,7 @@ git commit -m "feat: rewire App to the tree model and IndexedDB persistence"
 
 **Files:**
 - Modify: `src/components/MoveList.tsx`
+- Test: `src/components/MoveList.test.tsx`
 - Modify: `src/App.css`
 
 **Interfaces:**
@@ -1236,11 +1237,59 @@ git commit -m "feat: rewire App to the tree model and IndexedDB persistence"
 - Produces: `MoveList` now takes `tree: GameTree`, `currentNodeId: string`,
   `onSelectNode: (nodeId: string) => void` (matches Task 8's `App.tsx` usage).
 
-`MoveList.tsx` has never had its own test file (it's a thin rendering component, per this
-repo's existing convention — the tree logic it walks is already covered by
-`gameTree.test.ts`). Verify this task via the typechecker and Task 10's manual pass.
+Unlike `Board.tsx`, this component does need its own test: `renderLine`'s recursive-with-a-
+mutating-loop-variable shape is exactly the pattern that produces stale-closure bugs (every
+button's `onClick` capturing the *same* loop-level binding instead of its own iteration's
+value), and that class of bug renders as "clicking a move silently does nothing useful" — no
+thrown error, nothing the typechecker catches — so a real click test earns its keep here.
 
-- [x] **Step 1: Rewrite `MoveList` to walk the tree recursively**
+- [x] **Step 1: Write the failing test**
+
+```tsx
+// src/components/MoveList.test.tsx
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { MoveList } from './MoveList'
+import { createTreeFromMainline } from '../lib/gameTree'
+
+const FEN_1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+const FEN_2 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
+const FEN_3 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2'
+
+describe('MoveList', () => {
+  it('calls onSelectNode with the id of the move that was actually clicked', () => {
+    const tree = createTreeFromMainline(['e4', 'e5', 'Nf3'], [FEN_1, FEN_2, FEN_3])
+    const mainline = ['n1', 'n2', 'n3'] // ids assigned in tree-build order, see gameTree.ts
+    const onSelectNode = vi.fn()
+
+    render(<MoveList tree={tree} currentNodeId={tree.rootId} onSelectNode={onSelectNode} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '1. e4' }))
+    expect(onSelectNode).toHaveBeenLastCalledWith(mainline[0])
+
+    fireEvent.click(screen.getByRole('button', { name: 'e5' }))
+    expect(onSelectNode).toHaveBeenLastCalledWith(mainline[1])
+
+    fireEvent.click(screen.getByRole('button', { name: '2. Nf3' }))
+    expect(onSelectNode).toHaveBeenLastCalledWith(mainline[2])
+  })
+})
+```
+
+(`@testing-library/user-event` isn't installed in this project — `fireEvent` from
+`@testing-library/react`, which is already a dependency, is enough for a plain click.)
+
+- [x] **Step 2: Run the test to verify it fails**
+
+Run: `npm test -- src/components/MoveList.test.tsx`
+Expected: FAIL — every assertion receives `undefined` instead of the expected node id. This is
+the stale-closure bug described above, caught live: `renderLine`'s `while (nodeId)` loop
+reassigns the single `nodeId` binding as it walks the line, and each button's
+`onClick={() => onSelectNode(nodeId!)}` closes over that *same* binding — so by the time a
+click actually happens, every handler sees the loop's final (post-loop, `undefined`) value,
+not the id from its own iteration.
+
+- [ ] **Step 3: Rewrite `MoveList` to walk the tree recursively, capturing a per-iteration id**
 
 ```tsx
 // src/components/MoveList.tsx
@@ -1273,20 +1322,26 @@ function renderLine(
   let nodeId: string | undefined = startNodeId
 
   while (nodeId) {
-    const node: MoveNode = tree.nodes[nodeId]
+    // `nodeId` is one shared binding mutated across loop iterations (it's
+    // reassigned below to descend the line), so an onClick closing over it
+    // directly would see whatever it's mutated to by click time — the
+    // final, post-loop value, the same for every button. Capture a
+    // per-iteration constant instead.
+    const currentIterationNodeId = nodeId
+    const node: MoveNode = tree.nodes[currentIterationNodeId]
 
     if (node.san !== null) {
       // depth-from-root (root is ply 0) drives "N. " numbering and White/Black turn.
-      const ply = getPath(tree, nodeId).length - 1
+      const ply = getPath(tree, currentIterationNodeId).length - 1
       const isWhite = ply % 2 === 1
       const moveNumber = Math.ceil(ply / 2)
       const tag = node.coached?.tag
 
       items.push(
-        <li key={nodeId}>
+        <li key={currentIterationNodeId}>
           <button
-            className={`${nodeId === currentNodeId ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
-            onClick={() => onSelectNode(nodeId!)}
+            className={`${currentIterationNodeId === currentNodeId ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
+            onClick={() => onSelectNode(currentIterationNodeId)}
           >
             {isWhite ? `${moveNumber}. ` : ''}
             {node.san}
@@ -1319,7 +1374,12 @@ export function MoveList({ tree, currentNodeId, onSelectNode }: MoveListProps) {
 }
 ```
 
-- [x] **Step 2: Add a style for nested variation lines**
+- [x] **Step 4: Run the test to verify it passes**
+
+Run: `npm test -- src/components/MoveList.test.tsx`
+Expected: PASS (1 test)
+
+- [x] **Step 5: Add a style for nested variation lines**
 
 Add to `src/App.css`, near the existing `.move-list`/`.game-list` rules:
 
@@ -1337,16 +1397,15 @@ Add to `src/App.css`, near the existing `.move-list`/`.game-list` rules:
 }
 ```
 
-- [x] **Step 3: Run the typechecker and full test suite**
+- [x] **Step 6: Run the typechecker and full test suite**
 
 Run: `npx tsc -b && npm test`
-Expected: `tsc -b` reports no errors; all tests pass (this task adds no new unit tests of its
-own, per the file-header note above, but must not break any existing ones).
+Expected: `tsc -b` reports no errors; all tests pass.
 
-- [x] **Step 4: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
-git add src/components/MoveList.tsx src/App.css
+git add src/components/MoveList.tsx src/components/MoveList.test.tsx src/App.css
 git commit -m "feat: render the move tree with nested variations in MoveList"
 ```
 
