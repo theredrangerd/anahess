@@ -5,6 +5,8 @@ import { parseGame } from './lib/gameParser'
 import { coachGame } from './lib/coachingEngine'
 import { StockfishEngine } from './lib/stockfishEngine'
 import { isMobile, analysisDepthFor } from './lib/mobile'
+import { isEditableTarget, nextPlyForKey } from './lib/moveNavigation'
+import { describeTermination } from './lib/gameResult'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
@@ -93,6 +95,21 @@ export default function App() {
     }
   }, [selectedIndex, games])
 
+  useEffect(() => {
+    if (!parsedGame) return
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (isEditableTarget(event.target)) return
+      const next = nextPlyForKey(event.key, currentPly, parsedGame!.moves.length)
+      if (next === null) return
+      event.preventDefault()
+      setCurrentPly(next)
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [parsedGame, currentPly])
+
   const currentFen = useMemo(() => {
     if (!parsedGame) return 'start'
     if (currentPly === 0) return 'start'
@@ -114,7 +131,7 @@ export default function App() {
         </p>
       )}
       {fetchState === 'loaded' && (
-        <GameList games={games} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />
+        <GameList games={games} username={username} selectedIndex={selectedIndex} onSelect={setSelectedIndex} />
       )}
 
       {parseError && (
@@ -124,23 +141,28 @@ export default function App() {
       )}
 
       {parsedGame && (
-        <div className="game-view">
-          <Board fen={currentFen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : currentFen} />
-          <div className="side-panels">
-            <MoveList
-              moves={parsedGame.moves}
-              coachedMoves={coachedMoves}
-              currentPly={currentPly}
-              onSelectPly={(ply) => setCurrentPly(ply + 1)}
-            />
-            <CoachingPanel
-              summary={summary}
-              currentMoveTag={currentMoveTag}
-              analysisProgress={analysisProgress}
-              engineUnavailable={engineUnavailable}
-            />
+        <>
+          {selectedIndex !== null && (
+            <p className="game-termination">{describeTermination(games[selectedIndex])}</p>
+          )}
+          <div className="game-view">
+            <Board fen={currentFen === 'start' ? 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' : currentFen} />
+            <div className="side-panels">
+              <MoveList
+                moves={parsedGame.moves}
+                coachedMoves={coachedMoves}
+                currentPly={currentPly}
+                onSelectPly={(ply) => setCurrentPly(ply + 1)}
+              />
+              <CoachingPanel
+                summary={summary}
+                currentMoveTag={currentMoveTag}
+                analysisProgress={analysisProgress}
+                engineUnavailable={engineUnavailable}
+              />
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   )
