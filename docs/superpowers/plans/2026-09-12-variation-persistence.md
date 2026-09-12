@@ -957,7 +957,7 @@ No new pure logic lives in `App.tsx` itself (it's glue, per this repo's existing
 see `App.tsx`'s current lack of its own test file), so this task is verified by the
 typechecker and by Task 10's manual pass, not new unit tests.
 
-- [ ] **Step 1: Replace ply-index state with tree-node state and rewire the analysis effect**
+- [x] **Step 1: Replace ply-index state with tree-node state and rewire the analysis effect**
 
 Replace the full contents of `src/App.tsx` with:
 
@@ -1187,7 +1187,7 @@ export default function App() {
 }
 ```
 
-- [ ] **Step 2: Update `CoachingPanel`'s prop type**
+- [x] **Step 2: Update `CoachingPanel`'s prop type**
 
 Modify `src/components/CoachingPanel.tsx` — change the `currentMoveTag` prop's type from
 `CoachedMove | null` to `MoveCoaching | null` (it never used `CoachedMove.ply`, only
@@ -1208,14 +1208,14 @@ interface CoachingPanelProps {
 (The rest of `CoachingPanel.tsx` is unchanged — it only reads `.tag`/`.explanation`, which
 `MoveCoaching` still has.)
 
-- [ ] **Step 3: Run the typechecker**
+- [x] **Step 3: Run the typechecker**
 
 Run: `npx tsc -b`
 Expected: errors only inside `src/components/MoveList.tsx` (it still expects the old
 `moves`/`coachedMoves`/`currentPly`/`onSelectPly` props) — Task 9 fixes that. If any other file
 errors, stop and fix it before proceeding.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/App.tsx src/components/CoachingPanel.tsx
