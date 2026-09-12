@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { uciToSan, parseUciLines, normalizeToWhitePerspective } from './stockfishEngine'
+import { describe, it, expect, vi } from 'vitest'
+import { uciToSan, parseUciLines, normalizeToWhitePerspective, StockfishEngine } from './stockfishEngine'
 
 describe('parseUciLines', () => {
   it('extracts centipawn eval and best move', () => {
@@ -99,5 +99,47 @@ describe('uciToSan', () => {
   it('falls back to the raw UCI string for a malformed/short move', () => {
     expect(uciToSan(startFen, '')).toBe('')
     expect(uciToSan(startFen, 'e2')).toBe('e2')
+  })
+})
+
+describe('StockfishEngine cleanup race', () => {
+  // Minimal Worker stand-in: records listeners, never responds, so the
+  // in-flight send() is still pending when terminate() is called.
+  class FakeWorker {
+    private listeners: Record<string, Array<(e: MessageEvent) => void>> = {}
+    onerror: (() => void) | null = null
+    addEventListener(type: string, cb: (e: MessageEvent) => void): void {
+      ;(this.listeners[type] ??= []).push(cb)
+    }
+    removeEventListener(type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== cb)
+    }
+    postMessage(): void {}
+    terminate(): void {}
+  }
+
+  it('does not throw when terminate() races a pending send timing out', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = FakeWorker
+    vi.useFakeTimers()
+
+    try {
+      const engine = new StockfishEngine()
+      const analysis = engine.analyzeGame(['startfen'], 10).catch(() => {})
+
+      // Simulates switching away from the game mid-analysis: the worker is
+      // torn down while a send() is still waiting on a response.
+      engine.terminate()
+
+      // Advancing past SEND_TIMEOUT_MS fires the pending send()'s timeout,
+      // which used to dereference the now-null this.worker in cleanup().
+      expect(() => vi.advanceTimersByTime(30_000)).not.toThrow()
+
+      await analysis
+    } finally {
+      vi.useRealTimers()
+      globalThis.Worker = originalWorker
+    }
   })
 })

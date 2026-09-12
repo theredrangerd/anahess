@@ -10,23 +10,9 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ## Open
 
-### Needs fix
-
-#### 1. Stockfish engine throws on cleanup when a game is switched away from mid-analysis
-Rapidly selecting a different game while Stockfish is still analyzing the previous one throws
-`TypeError: Cannot read properties of null (reading 'removeEventListener')` from
-`stockfishEngine.ts`'s cleanup path (console error, not user-visible, but a real unhandled
-exception). Found incidentally while testing game-switching for the game-view-navigation fix;
-pre-existing, unrelated to that change.
-- **Area:** engine analysis (`src/lib/stockfishEngine.ts`)
-- **Options:**
-  1. **Guard the cleanup path** — null-check the worker reference before calling
-     `removeEventListener` in `cleanup`/`rejectAndCleanup`, so a termination that races with a
-     pending rejection doesn't throw. Small, targeted fix.
-
 ### Backlog / lower priority
 
-#### 2. Stockfish eval score isn't visualized
+#### 1. Stockfish eval score isn't visualized
 The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
 - **Area:** engine analysis / board UI
 - **Options:**
@@ -36,7 +22,7 @@ The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
   2. **Numeric badge only** — just show the current eval number (e.g. "+1.4") near the move
      list, no bar graphic. Much less UI work, sacrifices the at-a-glance visual read a bar gives.
 
-#### 3. Move-quality feedback messages are too shallow/repetitive
+#### 2. Move-quality feedback messages are too shallow/repetitive
 Feedback like "Congrats, that was the best move the engine found" repeats for many moves with
 little variation.
 - **Area:** coaching feedback / engine commentary
@@ -50,7 +36,7 @@ little variation.
      and a new dependency for what's otherwise a client-side/offline tool — likely overkill
      here.
 
-#### 4. Overall aesthetic is too bare-bones/minimalist
+#### 3. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
@@ -62,6 +48,17 @@ not really a "pick an option" fix — just flagged for a future design session.
 _(none yet)_
 
 ## Done
+
+### Stockfish engine throws on cleanup when a game is switched away from mid-analysis
+Root cause: `send()`'s `cleanup()` closure read the mutable `this.worker` field instead of the
+specific worker instance its listener was attached to. Switching games mid-analysis calls
+`terminate()`, which nulls `this.worker` while a `send()` is still pending; when that pending
+call's timeout later fired, `cleanup()` dereferenced `null`. Fixed by capturing the worker in a
+local `const` inside `send()` and using that reference throughout, so cleanup no longer depends
+on the mutable field's value at fire time. Covered by a new regression test using a fake
+`Worker` and fake timers that reproduces the race.
+- Commit: TBD on `main`
+- **Area:** engine analysis (`src/lib/stockfishEngine.ts`)
 
 ### Selected game doesn't scroll into view / appears hidden below the game list
 Selecting a game now switches into a dedicated game view (search form/list step aside) instead

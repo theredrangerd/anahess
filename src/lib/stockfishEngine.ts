@@ -130,10 +130,15 @@ export class StockfishEngine {
         reject(new Error('Stockfish worker unavailable'))
         return
       }
+      // Captured so cleanup() always removes the listener from the worker it
+      // was actually added to, even if terminate() nulls out this.worker
+      // while this send() is still in flight (e.g. switching games mid-
+      // analysis) before the pending message/timeout fires.
+      const worker = this.worker
       const lines: string[] = []
       let timer: ReturnType<typeof setTimeout>
       const cleanup = () => {
-        this.worker!.removeEventListener('message', handleMessage)
+        worker.removeEventListener('message', handleMessage)
         clearTimeout(timer)
         if (this.pendingReject === rejectAndCleanup) this.pendingReject = null
       }
@@ -152,8 +157,8 @@ export class StockfishEngine {
         rejectAndCleanup(new Error(`Stockfish command "${command}" timed out`))
       }, SEND_TIMEOUT_MS)
       this.pendingReject = rejectAndCleanup
-      this.worker.addEventListener('message', handleMessage)
-      this.worker.postMessage(command)
+      worker.addEventListener('message', handleMessage)
+      worker.postMessage(command)
     })
   }
 
