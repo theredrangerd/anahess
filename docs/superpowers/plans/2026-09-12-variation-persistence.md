@@ -623,7 +623,7 @@ git commit -m "feat: add move-tree data model for game variations"
 - Produces: `SavedGame` type, `loadSavedGame(gameId): Promise<SavedGame | null>`,
   `saveGame(gameId, data): Promise<void>` — used by `App.tsx` (Task 8).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 // src/lib/gamePersistence.test.ts
@@ -682,12 +682,12 @@ describe('gamePersistence', () => {
 })
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `npm test -- src/lib/gamePersistence.test.ts`
 Expected: FAIL — `Failed to resolve import "./gamePersistence"`
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 ```ts
 // src/lib/gamePersistence.ts
@@ -722,12 +722,12 @@ export async function saveGame(
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `npm test -- src/lib/gamePersistence.test.ts`
 Expected: PASS (4 tests)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/gamePersistence.ts src/lib/gamePersistence.test.ts
