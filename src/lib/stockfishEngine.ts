@@ -42,12 +42,42 @@ export function parseUciLines(lines: string[]): { evalCp: number; bestMove: stri
   for (const line of lines) {
     const cpMatch = line.match(/score cp (-?\d+)/)
     const mateMatch = line.match(/score mate (-?\d+)/)
-    if (cpMatch) evalCp = Number(cpMatch[1])
+    if (cpMatch) {
+      evalCp = Number(cpMatch[1])
+      // The last `info` line's score type wins: a cp score seen after an
+      // earlier (shallower) mate score must clear that stale mate value,
+      // mirroring how evalCp is simply overwritten.
+      mate = undefined
+    }
     if (mateMatch) mate = Number(mateMatch[1])
   }
   const bestLine = lines.find((l) => l.startsWith('bestmove'))
   const bestMove = bestLine?.split(' ')[1] ?? ''
   return { evalCp, bestMove, mate }
+}
+
+/**
+ * Normalizes a raw UCI score to White's perspective.
+ *
+ * SUBTLE, EASY TO REGRESS: UCI `score cp` / `score mate` values are always
+ * relative to the SIDE TO MOVE in the analyzed position, but `EvalResult`'s
+ * documented contract (see src/types.ts, relied on throughout
+ * coachingEngine.ts) is that `evalCp`/`mate` are always from WHITE's
+ * perspective. Because the side to move alternates every ply, leaving the
+ * raw values unflipped makes the sign oscillate ply-to-ply and corrupts
+ * every centipawn-loss calculation. So: if the FEN's side-to-move field is
+ * 'b', negate both scores.
+ */
+export function normalizeToWhitePerspective(
+  fen: string,
+  score: { evalCp: number; mate?: number }
+): { evalCp: number; mate?: number } {
+  const sideToMove = fen.split(/\s+/)[1]
+  if (sideToMove !== 'b') return { evalCp: score.evalCp, mate: score.mate }
+  return {
+    evalCp: -score.evalCp,
+    mate: score.mate === undefined ? undefined : -score.mate,
+  }
 }
 
 /** Default timeout (ms) for a `send()` call awaiting a matching response. */
@@ -70,7 +100,10 @@ export class StockfishEngine {
 
   constructor() {
     try {
-      const workerUrl = new URL('../workers/stockfish.worker.ts', import.meta.url)
+      // The worker is a plain static asset in public/engine/, NOT a module in
+      // Vite's graph — routing it through Vite caused the raw .ts source to be
+      // inlined as a data: URL in production builds (SyntaxError at load).
+      const workerUrl = new URL('/engine/stockfish.worker.js', location.origin)
       // Tell the imported engine script (which reads its own worker's
       // location hash) where to fetch the matching .wasm file, since the
       // hash on this worker's own URL is the only override mechanism the
@@ -131,8 +164,10 @@ export class StockfishEngine {
     this.worker.postMessage(`position fen ${fen}`)
     const lines = await this.send(`go depth ${depth}`, (line) => line.startsWith('bestmove'))
 
-    const { evalCp, bestMove: uciBestMove, mate } = parseUciLines(lines)
+    const { evalCp: rawCp, bestMove: uciBestMove, mate: rawMate } = parseUciLines(lines)
     const bestMove = uciBestMove ? uciToSan(fen, uciBestMove) : ''
+    // UCI scores are side-to-move relative; EvalResult is White-relative.
+    const { evalCp, mate } = normalizeToWhitePerspective(fen, { evalCp: rawCp, mate: rawMate })
 
     return { evalCp, bestMove, mate }
   }
