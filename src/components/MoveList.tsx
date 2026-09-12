@@ -28,20 +28,26 @@ function renderLine(
   let nodeId: string | undefined = startNodeId
 
   while (nodeId) {
-    const node: MoveNode = tree.nodes[nodeId]
+    // `nodeId` is one shared binding mutated across loop iterations (it's
+    // reassigned below to descend the line), so an onClick closing over it
+    // directly would see whatever it's mutated to by click time — the
+    // final, post-loop value, the same for every button. Capture a
+    // per-iteration constant instead.
+    const currentIterationNodeId = nodeId
+    const node: MoveNode = tree.nodes[currentIterationNodeId]
 
     if (node.san !== null) {
       // depth-from-root (root is ply 0) drives "N. " numbering and White/Black turn.
-      const ply = getPath(tree, nodeId).length - 1
+      const ply = getPath(tree, currentIterationNodeId).length - 1
       const isWhite = ply % 2 === 1
       const moveNumber = Math.ceil(ply / 2)
       const tag = node.coached?.tag
 
       items.push(
-        <li key={nodeId}>
+        <li key={currentIterationNodeId}>
           <button
-            className={`${nodeId === currentNodeId ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
-            onClick={() => onSelectNode(nodeId!)}
+            className={`${currentIterationNodeId === currentNodeId ? 'current' : ''} ${tag ? TAG_CLASS[tag] : ''}`}
+            onClick={() => onSelectNode(currentIterationNodeId)}
           >
             {isWhite ? `${moveNumber}. ` : ''}
             {node.san}
