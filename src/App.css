@@ -1,0 +1,43 @@
+/* src/App.css */
+.app {
+  display: flex;
+  flex-direction: column;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1rem;
+  font-family: system-ui, sans-serif;
+}
+
+.game-view {
+  display: flex;
+  flex-direction: row;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.board-wrapper {
+  flex: 1 1 400px;
+  max-width: 480px;
+}
+
+.side-panels {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.tag-blunder { color: #c0392b; font-weight: bold; }
+.tag-mistake { color: #d35400; }
+.tag-inaccuracy { color: #f39c12; }
+.tag-good, .tag-best { color: #27ae60; }
+.tag-book { color: inherit; }
+
+@media (max-width: 768px) {
+  .game-view {
+    flex-direction: column;
+  }
+  .board-wrapper {
+    max-width: 100%;
+  }
+}
