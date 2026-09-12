@@ -89,7 +89,9 @@ Each module is independently testable and has a single clear responsibility:
   per-game summary. No side effects, no dependency on React or the engine/API modules —
   fully unit-testable against fixture data.
 - **UI components** — `GameList`, `Board`, `MoveList`, `CoachingPanel`: presentational,
-  driven entirely by props/state from the modules above.
+  driven entirely by props/state from the modules above. Built mobile-responsively from the
+  start (CSS flex/grid layout, board scales to viewport width, panels stack vertically on
+  narrow screens) rather than as a desktop-only layout retrofitted later.
 
 ## Stockfish integration details
 
@@ -98,6 +100,11 @@ Each module is independently testable and has a single clear responsibility:
 - Default analysis depth: **~12** (tunable constant). Deep enough to catch beginner-relevant
   tactics (hanging pieces, simple forks/pins) at roughly 0.2–0.5s per position, letting a
   ~40-move game finish analysis in a few seconds.
+- **Mobile depth reduction**: on a coarse mobile check (viewport width and/or `navigator`
+  device hints), analysis depth drops to **~8**. Still enough to catch beginner-relevant
+  blunders/hanging pieces, but noticeably lighter on CPU/battery on a phone. Desktop/laptop
+  keeps the depth-12 default. This is a simple runtime constant swap, not a separate code
+  path.
 - If the WASM engine fails to load (unsupported browser, blocked, etc.), the app degrades
   gracefully: board replay still works, and the coaching panel shows "engine analysis
   unavailable" instead of crashing.
@@ -148,6 +155,20 @@ look at those," rather than a bare stat dump.
 - No environment variables or secrets required — everything runs client-side.
 - She accesses it via a bookmarked URL; her username can default via a saved constant or
   `localStorage` value, entered once through a simple input field.
+
+## Mobile support
+
+- The app is a normal responsive website, not a separate mobile build — same code, same
+  deployment, no app-store distribution.
+- **Layout**: board and panels use responsive CSS so the board scales to fit narrow
+  viewports and side panels (move list, coaching panel) stack below the board instead of
+  sitting beside it on small screens. `react-chessboard` supports drag/tap for moves, which
+  works on touchscreens without extra work.
+- **Performance**: Stockfish depth drops to ~8 on mobile (see Stockfish integration details
+  above) to keep analysis time and battery/heat impact reasonable on phone hardware, which
+  is weaker and throttles harder under load than a laptop.
+- **Not in scope for v1**: native app wrapper, offline support, push notifications — it's
+  just a website that works reasonably on a phone browser.
 
 ## Tech stack summary
 
