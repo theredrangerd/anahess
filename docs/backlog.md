@@ -12,22 +12,11 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Needs fix
 
-#### 1. No variation exploration from a saved game
-Want to jump to any position within a saved game and move pieces freely from there, mirroring
-Chess.com's analysis board.
-- **Area:** board / game viewer
-- **Options:**
-  1. **Ephemeral sandbox mode** — from any move in the main line, "unlock" the board for free
-     play from that position. Moves made this way aren't saved anywhere; navigating away or
-     re-clicking a mainline move discards them. Much simpler to build, no data model changes.
-  2. **Real variation tree** — moves played off the mainline are recorded as a branch (a tree
-     of moves rather than a flat list), so variations persist and are explorable/switchable
-     like a real analysis board. Matches Chess.com more closely but is a meaningfully bigger
-     change (move-tree data structure, branch UI, persistence).
+_(none currently)_
 
 ### Backlog / lower priority
 
-#### 2. Stockfish eval score isn't visualized
+#### 1. Stockfish eval score isn't visualized
 The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
 - **Area:** engine analysis / board UI
 - **Options:**
@@ -37,7 +26,7 @@ The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
   2. **Numeric badge only** — just show the current eval number (e.g. "+1.4") near the move
      list, no bar graphic. Much less UI work, sacrifices the at-a-glance visual read a bar gives.
 
-#### 3. Move-quality feedback messages are too shallow/repetitive
+#### 2. Move-quality feedback messages are too shallow/repetitive
 Feedback like "Congrats, that was the best move the engine found" repeats for many moves with
 little variation.
 - **Area:** coaching feedback / engine commentary
@@ -51,7 +40,7 @@ little variation.
      and a new dependency for what's otherwise a client-side/offline tool — likely overkill
      here.
 
-#### 4. Overall aesthetic is too bare-bones/minimalist
+#### 3. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
@@ -92,3 +81,19 @@ Chess.com API's per-player `result` field (`src/lib/gameResult.ts`); the date wa
 The game view now shows a human-readable termination line (e.g. "White won by resignation",
 "Draw by stalemate"), derived from the same `result` field.
 - Commit: `fbf40a3` on `main`
+
+### No variation exploration from a saved game
+Went with the real variation-tree option. The board is now interactive (drag-and-drop, auto-
+queen promotion); off-mainline moves are recorded as branches in a move tree
+(`src/lib/gameTree.ts`) rather than discarded, with the move list rendering nested variations
+under the move they branched from. The moment Stockfish finishes analyzing a newly-opened game,
+that game (mainline + coaching + any explored variations) is saved to the browser's local
+IndexedDB, keyed by the game's Chess.com URL (`src/lib/db.ts`, `src/lib/gamePersistence.ts`);
+reopening a previously analyzed game loads instantly from that cache instead of re-running the
+engine, and any variations she'd explored are still there. Only the mainline gets engine
+eval/coaching in this pass — see
+`docs/superpowers/specs/2026-09-12-variation-persistence.md` for the full design and
+known v1 limitations (no cross-device sync, no underpromotion, arrowing out of and back into a
+variation lands on the mainline instead).
+- Plan: `docs/superpowers/plans/2026-09-12-variation-persistence.md`
+- Commit: `2eb5090` on `worktree-variation-persistence`
