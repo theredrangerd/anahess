@@ -1,0 +1,21 @@
+/* src/index.css — minimal base styles only.
+   (The Vite scaffold's template boilerplate — #social icon rules, a
+   hardcoded 1126px centered #root that fought .app's 960px max-width —
+   was removed; App.css owns all app layout.) */
+
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  font-size: 2rem;
+  font-weight: 500;
+  margin: 1rem 0;
+}
