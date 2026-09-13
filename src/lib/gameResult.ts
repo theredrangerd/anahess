@@ -7,6 +7,12 @@ import type { ChesscomGame } from '../types'
 
 export type GameOutcome = 'win' | 'loss' | 'draw'
 
+export const OUTCOME_LABEL: Record<GameOutcome, string> = {
+  win: 'Win',
+  loss: 'Loss',
+  draw: 'Draw',
+}
+
 // Result codes that appear on BOTH sides when the game was a draw. Any
 // other non-"win" code is a loss (the other side's result is "win").
 const DRAW_REASONS = new Set([
@@ -45,6 +51,16 @@ export function outcomeForPlayer(game: ChesscomGame, username: string): GameOutc
   if (own === 'win') return 'win'
   if (DRAW_REASONS.has(own)) return 'draw'
   return 'loss'
+}
+
+/** Which color the named player had in `game`. Defaults to "white" if they aren't in either seat. */
+export function playerColor(game: ChesscomGame, username: string): 'white' | 'black' {
+  return game.black.username.toLowerCase() === username.toLowerCase() ? 'black' : 'white'
+}
+
+/** The other player's username, relative to the named player's seat in `game`. */
+export function opponentUsername(game: ChesscomGame, username: string): string {
+  return playerColor(game, username) === 'white' ? game.black.username : game.white.username
 }
 
 function label(reason: string): string {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { outcomeForPlayer, describeTermination } from './gameResult'
+import { outcomeForPlayer, describeTermination, playerColor, opponentUsername } from './gameResult'
 import type { ChesscomGame } from '../types'
 
 function game(overrides: Partial<ChesscomGame> = {}): ChesscomGame {
@@ -76,5 +76,33 @@ describe('describeTermination', () => {
       black: { username: 'bob', result: 'timeout' },
     })
     expect(describeTermination(g)).toBe('White won by timeout')
+  })
+})
+
+describe('playerColor', () => {
+  it('returns "white" when the named player is white', () => {
+    expect(playerColor(game(), 'alice')).toBe('white')
+  })
+
+  it('returns "black" when the named player is black', () => {
+    expect(playerColor(game(), 'bob')).toBe('black')
+  })
+
+  it('is case-insensitive when matching the username', () => {
+    expect(playerColor(game(), 'BOB')).toBe('black')
+  })
+
+  it('defaults to "white" when the named player is in neither seat', () => {
+    expect(playerColor(game(), 'carol')).toBe('white')
+  })
+})
+
+describe('opponentUsername', () => {
+  it("returns black's username when the named player is white", () => {
+    expect(opponentUsername(game(), 'alice')).toBe('bob')
+  })
+
+  it("returns white's username when the named player is black", () => {
+    expect(opponentUsername(game(), 'bob')).toBe('alice')
   })
 })

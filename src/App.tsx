@@ -6,7 +6,7 @@ import { coachGame } from './lib/coachingEngine'
 import { StockfishEngine } from './lib/stockfishEngine'
 import { isMobile, analysisDepthFor } from './lib/mobile'
 import { isEditableTarget, nextNodeForKey } from './lib/moveNavigation'
-import { describeTermination } from './lib/gameResult'
+import { describeTermination, outcomeForPlayer, playerColor, opponentUsername, OUTCOME_LABEL } from './lib/gameResult'
 import {
   STARTING_FEN,
   addMove,
@@ -210,8 +210,8 @@ export default function App() {
   const currentCoaching = tree && currentNodeId ? tree.nodes[currentNodeId].coached ?? null : null
 
   const selectedGame = selectedIndex !== null ? games[selectedIndex] : null
-  const boardOrientation: 'white' | 'black' =
-    selectedGame?.black.username.toLowerCase() === username.trim().toLowerCase() ? 'black' : 'white'
+  const boardOrientation: 'white' | 'black' = selectedGame ? playerColor(selectedGame, username.trim()) : 'white'
+  const selectedGameOutcome = selectedGame ? outcomeForPlayer(selectedGame, username.trim()) : null
 
   // Once a game is selected we're in the "game view" — the search form and
   // game list step aside so the selected game isn't buried below them, and
@@ -232,6 +232,19 @@ export default function App() {
 
         {tree && currentNodeId && (
           <>
+            <div className="game-header">
+              <span className="game-header-players">
+                vs {opponentUsername(games[selectedIndex], username.trim())} (playing {boardOrientation})
+              </span>
+              <span className="game-header-date">
+                {new Date(games[selectedIndex].end_time * 1000).toLocaleDateString()}
+              </span>
+              {selectedGameOutcome && (
+                <span className={`outcome-badge outcome-${selectedGameOutcome}`}>
+                  {OUTCOME_LABEL[selectedGameOutcome]}
+                </span>
+              )}
+            </div>
             <p className="game-termination">{describeTermination(games[selectedIndex])}</p>
             <div className="game-view">
               <Board
