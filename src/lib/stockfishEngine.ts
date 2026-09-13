@@ -97,6 +97,16 @@ export class StockfishEngine {
   // worker-level error (which can happen at any time, not just mid-send) can
   // still surface as a rejection instead of leaving analyzeGame hanging.
   private pendingReject: ((err: Error) => void) | null = null
+  // Stockfish only ever tracks one position/search at a time, so every
+  // evaluateFen call — analyzeGame's own sequential batch as well as any
+  // on-demand calls fired from outside it (variation moves played in quick
+  // succession, best-move/hint) — is chained onto this queue rather than
+  // talking to the worker directly. Without it, overlapping calls send
+  // interleaved "position"/"go" commands to the single shared worker, and
+  // since send()'s message listeners aren't correlated to a specific
+  // request, whichever call's listener happens to see a response line
+  // first claims it — corrupting or losing results for the others.
+  private queue: Promise<void> = Promise.resolve()
 
   constructor() {
     try {
@@ -166,9 +176,22 @@ export class StockfishEngine {
    * Evaluates a single position. Public so callers can analyze a
    * hypothetical/variation move on demand (see App.tsx's analyze-as-you-go
    * and best-move/hint handling), not just the sequential `analyzeGame`
-   * batch below.
+   * batch below. Queued (see `queue`'s comment) so concurrent callers never
+   * talk to the worker at the same time.
    */
-  async evaluateFen(fen: string, depth: number): Promise<EvalResult> {
+  evaluateFen(fen: string, depth: number): Promise<EvalResult> {
+    const run = () => this.runEvaluateFen(fen, depth)
+    const result = this.queue.then(run, run)
+    // Keep the queue moving even if this evaluation failed — a rejection
+    // here must not permanently jam every evaluateFen call queued after it.
+    this.queue = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
+  }
+
+  private async runEvaluateFen(fen: string, depth: number): Promise<EvalResult> {
     // `position` has no engine response at all — fire-and-forget it rather
     // than awaiting a matching line that will never arrive.
     if (!this.worker) throw new Error('Stockfish worker unavailable')

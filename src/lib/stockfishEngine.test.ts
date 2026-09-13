@@ -186,3 +186,82 @@ describe('StockfishEngine.evaluateFen', () => {
     }
   })
 })
+
+describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
+  // Records every `position`/`go` command sent, and holds each `go depth`
+  // response back until the test explicitly releases it (resolveNext) —
+  // lets the test observe exactly when the SECOND call's commands reach
+  // the worker relative to the first call's response.
+  class SequencedFakeWorker {
+    // Stashed on construction so the test can reach the instance
+    // StockfishEngine creates internally (`new Worker(...)`) without the
+    // test having to subclass/spy on the constructor.
+    static lastInstance: SequencedFakeWorker
+    listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    sentCommands: string[] = []
+    private pendingReleases: Array<() => void> = []
+    constructor() {
+      SequencedFakeWorker.lastInstance = this
+    }
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      this.sentCommands.push(command)
+      if (!command.startsWith('go depth')) return
+      this.pendingReleases.push(() => {
+        const bestmoveEvent = { data: 'bestmove e2e4' } as MessageEvent
+        this.listeners.forEach((l) => l(bestmoveEvent))
+      })
+    }
+    resolveNext(): void {
+      this.pendingReleases.shift()?.()
+    }
+    terminate(): void {}
+  }
+
+  it('does not send the second position/go until the first search has responded', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = SequencedFakeWorker
+
+    try {
+      const engine = new StockfishEngine()
+      const worker = SequencedFakeWorker.lastInstance
+      const fen1 = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      const fen2 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+
+      // Fired concurrently, unawaited — exactly how App.tsx fires
+      // analyzeVariationMove for several quickly-played hypothetical moves.
+      const p1 = engine.evaluateFen(fen1, 10)
+      const p2 = engine.evaluateFen(fen2, 10)
+
+      await Promise.resolve()
+      await Promise.resolve()
+      // Only fen1's commands should have reached the worker so far — fen2's
+      // must wait for fen1's search to finish, not interleave with it.
+      expect(worker.sentCommands).toEqual([`position fen ${fen1}`, 'go depth 10'])
+
+      worker.resolveNext()
+      await p1
+
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(worker.sentCommands).toEqual([
+        `position fen ${fen1}`,
+        'go depth 10',
+        `position fen ${fen2}`,
+        'go depth 10',
+      ])
+
+      worker.resolveNext()
+      await p2
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+})
