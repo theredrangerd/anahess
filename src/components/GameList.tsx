@@ -1,6 +1,6 @@
 // src/components/GameList.tsx
 import type { ChesscomGame } from '../types'
-import { outcomeForPlayer } from '../lib/gameResult'
+import { outcomeForPlayer, OUTCOME_LABEL } from '../lib/gameResult'
 
 interface GameListProps {
   games: ChesscomGame[]
@@ -9,10 +9,8 @@ interface GameListProps {
   onSelect: (index: number) => void
 }
 
-const OUTCOME_LABEL: Record<string, string> = {
-  win: 'Win',
-  loss: 'Loss',
-  draw: 'Draw',
+function withRating(username: string, rating: number | undefined): string {
+  return rating === undefined ? username : `${username} (${rating})`
 }
 
 export function GameList({ games, username, selectedIndex, onSelect }: GameListProps) {
@@ -32,7 +30,8 @@ export function GameList({ games, username, selectedIndex, onSelect }: GameListP
               onClick={() => onSelect(index)}
             >
               {outcome && <span className={`outcome-badge outcome-${outcome}`}>{OUTCOME_LABEL[outcome]}</span>}
-              {game.white.username} vs {game.black.username} — {date} ({game.time_control})
+              {withRating(game.white.username, game.white.rating)} vs{' '}
+              {withRating(game.black.username, game.black.rating)} — {date} ({game.time_control})
             </button>
           </li>
         )

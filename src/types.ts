@@ -7,8 +7,8 @@ export interface ChesscomGame {
   url: string
   end_time: number
   time_control: string
-  white: { username: string; result: string }
-  black: { username: string; result: string }
+  white: { username: string; result: string; rating?: number }
+  black: { username: string; result: string; rating?: number }
 }
 
 export interface ParsedGame {
