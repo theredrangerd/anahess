@@ -43,6 +43,40 @@ describe('nextNodeForKey', () => {
     const tree = createTreeFromMainline(['e4'], [FEN_1])
     expect(nextNodeForKey('a', tree, tree.rootId)).toBeNull()
   })
+
+  it('jumps to the root on ArrowUp, from anywhere in the line', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowUp', tree, mainline[1].id)).toBe(tree.rootId)
+  })
+
+  it('stays put on ArrowUp at the root', () => {
+    const tree = createTreeFromMainline(['e4'], [FEN_1])
+    expect(nextNodeForKey('ArrowUp', tree, tree.rootId)).toBe(tree.rootId)
+  })
+
+  it('jumps to the end of the line on ArrowDown, from anywhere in the line', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowDown', tree, tree.rootId)).toBe(mainline[1].id)
+  })
+
+  it('stays put on ArrowDown at the end of the line', () => {
+    const tree = createTreeFromMainline(['e4'], [FEN_1])
+    const mainline = getMainlinePath(tree)
+    expect(nextNodeForKey('ArrowDown', tree, mainline[0].id)).toBe(mainline[0].id)
+  })
+
+  it('follows the current variation, not the mainline, on ArrowDown', () => {
+    let tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const mainline = getMainlinePath(tree)
+    const variation = addMove(tree, mainline[0].id, 'c5', FEN_AFTER_C5)
+    tree = variation.tree
+    expect(nextNodeForKey('ArrowDown', tree, variation.nodeId)).toBe(variation.nodeId)
+    // From further up the branch point, ArrowDown still follows the
+    // mainline (first child), since that's the line we're "in" there.
+    expect(nextNodeForKey('ArrowDown', tree, mainline[0].id)).toBe(mainline[1].id)
+  })
 })
 
 describe('isEditableTarget', () => {
