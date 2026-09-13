@@ -62,6 +62,11 @@ Intentionally minimal for now; revisit with a real visual design pass later. Not
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
 
+#### 5. No sound effects on moves
+Add sound effects to moves (and probably captures/checks/checkmate too) for a better feel,
+Chess.com-style.
+- **Area:** board UI / feel
+
 ---
 
 ## In Progress
