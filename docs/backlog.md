@@ -12,28 +12,7 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. No jump-to-start/end navigation, and no on-screen move controls
-Arrow-key stepping through moves works, but there's no way to jump straight to the start or end
-of the game, and there's no clickable alternative for when she'd rather not use the keyboard.
-- **Area:** game view / move navigation
-- **Solutions** (both worth doing, not alternatives to each other):
-  1. **Up/Down arrow keys** jump to the very first / very last position of the game (Home/End-
-     style), alongside the existing Left/Right single-step behavior.
-  2. **On-screen button row**, Chess.com-style: a "◀" (step back) and "▶" (step forward) button
-     sandwiching a "▶ Play" button in the middle. Play auto-advances through the mainline moves
-     with a multi-second delay between each, until paused/stopped or the end is reached.
-
-#### 2. Stockfish eval score isn't visualized
-The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
-- **Area:** engine analysis / board UI
-- **Options:**
-  1. **Vertical eval bar** — a Chess.com-style bar next to the board, filled proportionally by
-     the (typically sigmoid-scaled) centipawn score, with the numeric score labeled on it. Most
-     faithful to the "emulate Chess.com" goal.
-  2. **Numeric badge only** — just show the current eval number (e.g. "+1.4") near the move
-     list, no bar graphic. Much less UI work, sacrifices the at-a-glance visual read a bar gives.
-
-#### 3. Overall aesthetic is too bare-bones/minimalist
+#### 1. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
@@ -45,6 +24,25 @@ not really a "pick an option" fix — just flagged for a future design session.
 _(none yet)_
 
 ## Done
+
+### No jump-to-start/end navigation, and no on-screen move controls
+Went with both solutions. ArrowUp/ArrowDown now jump to the root/end of the current line
+(`lastDescendant()` follows `childIds[0]` from wherever the cursor is, so it stays on a
+variation rather than snapping back to the mainline). A new `MoveControls` row under the board
+adds ⏮/◀/▶/⏭ jump/step buttons plus a ▶ Play / ⏸ Pause toggle that auto-advances through the
+current line on an 800ms interval, stopping itself at the end of the line or when paused.
+- Commit: `88f585e` on `fix/stockfish-cleanup-race`
+- **Area:** game view / move navigation (`src/lib/moveNavigation.ts`, `src/components/MoveControls.tsx`)
+
+### Stockfish eval score isn't visualized
+Went with the vertical eval bar option. Chess.com-style bar next to the board, filled bottom-up
+with White's share of the position via a tanh-scaled centipawn score (50% = dead equal;
+compresses large advantages like Chess.com's bar does), labeled with the numeric score (e.g.
+"+1.4") or forced-mate distance ("M3") at the fill boundary. Always White-at-bottom regardless
+of board orientation, matching `evalCp`/`mate`'s own White-relative convention; renders neutral
+(50/50, no label) for nodes without an eval yet, since only the mainline is analyzed today.
+- Commit: `2a7e21c` on `fix/stockfish-cleanup-race`
+- **Area:** engine analysis / board UI (`src/lib/evalBar.ts`, `src/components/EvalBar.tsx`)
 
 ### No label identifying which game is currently open
 The game view now shows a header line above the board with the opponent's name, which color she
