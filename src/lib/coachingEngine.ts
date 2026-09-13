@@ -90,40 +90,54 @@ function buildSummary(coachedMoves: CoachedMove[]): GameSummary {
 }
 
 /**
+ * Pure function: tags and explains a single move given the engine eval of
+ * the position right before it (`prevEval`, absent only for the very first
+ * move) and right after it (`currentEval`). Shared by `coachGame`'s batch
+ * pass over a whole mainline and by on-the-fly coaching of a single
+ * variation move as it's played (see `attachEval`'s caller in App.tsx).
+ * First BOOK_PLY_COUNT plies are always tagged 'book' with no commentary.
+ */
+export function coachMove(
+  ply: number,
+  san: string,
+  prevEval: EvalResult | undefined,
+  currentEval: EvalResult
+): CoachedMove {
+  if (ply < BOOK_PLY_COUNT) {
+    return { ply, tag: 'book', explanation: '' }
+  }
+
+  const whiteToMove = ply % 2 === 0
+  const prevEvalCp = prevEval?.evalCp ?? 0
+  const loss = centipawnLoss(prevEvalCp, currentEval.evalCp, whiteToMove)
+  // `mate` is White-perspective (see EvalResult). After White's move, a
+  // negative mate means Black now has a forced mate; after Black's move, a
+  // positive mate means White now has one. Either way the mover handed the
+  // opponent a forced mate -> blunder.
+  const missedMate =
+    currentEval.mate !== undefined &&
+    ((whiteToMove && currentEval.mate < 0) || (!whiteToMove && currentEval.mate > 0))
+  // currentEval describes the position AFTER this move, so its bestMove is
+  // advice for the opponent. The move the engine wanted played AT this ply
+  // is the bestMove of the position BEFORE it: prevEval.
+  const isBestMove = san === prevEval?.bestMove
+  const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
+
+  const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
+  return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }
+}
+
+/**
  * Pure function: given a game's moves and per-ply engine evals, returns a
  * tag + plain-language explanation per move plus a per-game summary.
- * First BOOK_PLY_COUNT plies are always tagged 'book' with no commentary.
  */
 export function coachGame(
   moves: string[],
   evals: EvalResult[]
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
-  const coachedMoves: CoachedMove[] = moves.map((san, ply) => {
-    if (ply < BOOK_PLY_COUNT) {
-      return { ply, tag: 'book', explanation: '' }
-    }
-
-    const whiteToMove = ply % 2 === 0
-    const prevEvalCp = evals[ply - 1]?.evalCp ?? 0
-    const currentEval = evals[ply]
-    const loss = centipawnLoss(prevEvalCp, currentEval.evalCp, whiteToMove)
-    // `mate` is White-perspective (see EvalResult). After White's move, a
-    // negative mate means Black now has a forced mate; after Black's move, a
-    // positive mate means White now has one. Either way the mover handed the
-    // opponent a forced mate -> blunder.
-    const missedMate =
-      currentEval.mate !== undefined &&
-      ((whiteToMove && currentEval.mate < 0) || (!whiteToMove && currentEval.mate > 0))
-    // evals[ply] describes the position AFTER this move, so its bestMove is
-    // advice for the opponent. The move the engine wanted played AT this ply
-    // is the bestMove of the position BEFORE it: evals[ply - 1]. (ply >=
-    // BOOK_PLY_COUNT here, so ply - 1 always exists.)
-    const isBestMove = san === evals[ply - 1]?.bestMove
-    const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
-
-    const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
-    return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }
-  })
+  const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
+    coachMove(ply, san, evals[ply - 1], evals[ply])
+  )
 
   return { coachedMoves, summary: buildSummary(coachedMoves) }
 }

@@ -1,11 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MoveList } from './MoveList'
-import { createTreeFromMainline } from '../lib/gameTree'
+import { createTreeFromMainline, addMove } from '../lib/gameTree'
 
 const FEN_1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
 const FEN_2 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
 const FEN_3 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2'
+const FEN_AFTER_D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1'
+const FEN_AFTER_D4_D5 = 'rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2'
 
 describe('MoveList', () => {
   it('calls onSelectNode with the id of the move that was actually clicked', () => {
@@ -23,5 +25,23 @@ describe('MoveList', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '2. Nf3' }))
     expect(onSelectNode).toHaveBeenLastCalledWith(mainline[2])
+  })
+
+  it('does not nest a second variation level for a move that just continues the line being explored', () => {
+    // Deviate from the mainline at the root with d4, then keep playing that
+    // same hypothetical line with d5. Both are one line, not a branch-off-a-branch.
+    const mainlineTree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const { tree: withD4, nodeId: d4Id } = addMove(mainlineTree, mainlineTree.rootId, 'd4', FEN_AFTER_D4)
+    const { tree } = addMove(withD4, d4Id, 'd5', FEN_AFTER_D4_D5)
+
+    const { container } = render(
+      <MoveList tree={tree} currentNodeId={tree.rootId} onSelectNode={vi.fn()} />
+    )
+
+    // d5 continues the same variation as d4 -> exactly one nested <ol>, not
+    // a second one nested inside it for d5.
+    expect(container.querySelectorAll('ol.variation-line')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'd5' })).toBeTruthy()
   })
 })

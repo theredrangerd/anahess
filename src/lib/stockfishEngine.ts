@@ -162,7 +162,13 @@ export class StockfishEngine {
     })
   }
 
-  private async evaluateFen(fen: string, depth: number): Promise<EvalResult> {
+  /**
+   * Evaluates a single position. Public so callers can analyze a
+   * hypothetical/variation move on demand (see App.tsx's analyze-as-you-go
+   * and best-move/hint handling), not just the sequential `analyzeGame`
+   * batch below.
+   */
+  async evaluateFen(fen: string, depth: number): Promise<EvalResult> {
     // `position` has no engine response at all — fire-and-forget it rather
     // than awaiting a matching line that will never arrive.
     if (!this.worker) throw new Error('Stockfish worker unavailable')

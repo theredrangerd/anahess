@@ -143,3 +143,46 @@ describe('StockfishEngine cleanup race', () => {
     }
   })
 })
+
+describe('StockfishEngine.evaluateFen', () => {
+  // Responds to any `go depth` command with a fixed line so evaluateFen (now
+  // public, used for on-demand analysis of a single position outside the
+  // sequential analyzeGame batch — see App.tsx) can be exercised end to end.
+  class RespondingFakeWorker {
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      if (!command.startsWith('go depth')) return
+      const event = { data: 'info depth 10 score cp 35 pv e2e4' } as MessageEvent
+      const bestmoveEvent = { data: 'bestmove e2e4' } as MessageEvent
+      queueMicrotask(() => {
+        this.listeners.forEach((l) => l(event))
+        this.listeners.forEach((l) => l(bestmoveEvent))
+      })
+    }
+    terminate(): void {}
+  }
+
+  it('evaluates a single position and returns a White-relative EvalResult', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RespondingFakeWorker
+
+    try {
+      const engine = new StockfishEngine()
+      const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      const result = await engine.evaluateFen(startFen, 10)
+
+      expect(result.evalCp).toBe(35)
+      expect(result.bestMove).toBe('e4')
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+})

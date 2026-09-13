@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchRecentGames } from './lib/chesscomApi'
 import { parseGame } from './lib/gameParser'
-import { coachGame } from './lib/coachingEngine'
+import { coachGame, coachMove } from './lib/coachingEngine'
 import { StockfishEngine } from './lib/stockfishEngine'
 import { isMobile, analysisDepthFor } from './lib/mobile'
 import { isEditableTarget, nextNodeForKey } from './lib/moveNavigation'
@@ -14,8 +14,9 @@ import {
   attachEval,
   createTreeFromMainline,
   getMainlinePath,
+  getPath,
 } from './lib/gameTree'
-import { tryMove } from './lib/chessMove'
+import { tryMove, tryMoveSan } from './lib/chessMove'
 import { loadSavedGame, saveGame } from './lib/gamePersistence'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
@@ -41,11 +42,19 @@ export default function App() {
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgress | null>(null)
   const [engineUnavailable, setEngineUnavailable] = useState(false)
   const [parseError, setParseError] = useState(false)
+  const [highlightSquare, setHighlightSquare] = useState<string | null>(null)
+  const [revealingBestMove, setRevealingBestMove] = useState(false)
 
   const treeRef = useRef<GameTree | null>(null)
   useEffect(() => {
     treeRef.current = tree
   }, [tree])
+
+  // Kept alive for the whole time a game is open (not just its initial
+  // batch analysis) so variation moves can be analyzed as they're played
+  // and the best-move/hint buttons can evaluate on demand. Terminated only
+  // when switching games or unmounting (see the effect below).
+  const engineRef = useRef<StockfishEngine | null>(null)
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => {})
@@ -102,7 +111,6 @@ export default function App() {
   useEffect(() => {
     if (selectedIndex === null) return
     let cancelled = false
-    let engine: StockfishEngine | null = null
     const game = games[selectedIndex]
 
     setTree(null)
@@ -111,6 +119,13 @@ export default function App() {
     setAnalysisProgress(null)
     setEngineUnavailable(false)
     setParseError(false)
+    setHighlightSquare(null)
+
+    // Kept alive past this effect's own analysis (see engineRef's comment)
+    // so on-demand evaluation of variation moves/best-move-hint keeps
+    // working after the initial batch analysis finishes.
+    const engine = new StockfishEngine()
+    engineRef.current = engine
 
     async function run() {
       const saved = await loadSavedGame(game.url)
@@ -133,7 +148,6 @@ export default function App() {
       setTree(initialTree)
       setCurrentNodeId(initialTree.rootId)
 
-      engine = new StockfishEngine()
       engine.onProgress((progress) => {
         if (cancelled) return
         setAnalysisProgress(progress)
@@ -158,8 +172,6 @@ export default function App() {
         void saveGame(game.url, { pgn: game.pgn, tree: analyzedTree, summary: s })
       } catch {
         if (!cancelled) setEngineUnavailable(true)
-      } finally {
-        engine?.terminate()
       }
     }
 
@@ -167,7 +179,8 @@ export default function App() {
 
     return () => {
       cancelled = true
-      engine?.terminate()
+      engine.terminate()
+      if (engineRef.current === engine) engineRef.current = null
     }
   }, [selectedIndex, games])
 
@@ -183,6 +196,7 @@ export default function App() {
         const next = nextNodeForKey(event.key, currentTree, prev)
         if (next === null) return prev
         event.preventDefault()
+        setHighlightSquare(null)
         return next
       })
     }
@@ -190,6 +204,54 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedIndex])
+
+  // Wraps setCurrentNodeId for the move list / move controls, so jumping
+  // to a different node always clears a stale best-move/hint highlight
+  // left over from wherever the cursor was before.
+  function selectNode(nodeId: string) {
+    setHighlightSquare(null)
+    setCurrentNodeId(nodeId)
+  }
+
+  /**
+   * Evaluates a just-played move (mainline replay or a brand-new
+   * variation move) on demand and attaches eval + coaching to its node —
+   * "analyze as you go" for lines that weren't covered by the initial
+   * batch analysis. No-ops if the node's already analyzed (replaying an
+   * existing child) or if the game's been switched away from mid-flight.
+   */
+  async function analyzeVariationMove(nodeId: string, parentId: string, gameUrl: string, gamePgn: string) {
+    const engine = engineRef.current
+    if (!engine) return
+    const node = treeRef.current?.nodes[nodeId]
+    if (!node || node.eval) return
+
+    const depth = analysisDepthFor(isMobile())
+    let evalResult
+    try {
+      evalResult = await engine.evaluateFen(node.fen, depth)
+    } catch {
+      return
+    }
+    // engineRef.current changes identity only when switching games/unmounting
+    // (see the loading effect above), so this doubles as "is this still the
+    // same game we started analyzing for?"
+    if (engineRef.current !== engine) return
+
+    setTree((prev) => {
+      if (!prev || !prev.nodes[nodeId]) return prev
+      const ply = getPath(prev, nodeId).length - 1
+      const prevEval = prev.nodes[parentId]?.eval
+      const withEval = attachEval(prev, nodeId, evalResult)
+      const coached = coachMove(ply, node.san ?? '', prevEval, evalResult)
+      const withCoaching = attachCoaching(withEval, nodeId, {
+        tag: coached.tag,
+        explanation: coached.explanation,
+      })
+      void saveGame(gameUrl, { pgn: gamePgn, tree: withCoaching, summary })
+      return withCoaching
+    })
+  }
 
   function handleMoveAttempt(from: string, to: string): boolean {
     if (!tree || !currentNodeId || selectedIndex === null) return false
@@ -200,8 +262,59 @@ export default function App() {
     const { tree: nextTree, nodeId } = addMove(tree, currentNodeId, attempt.san, attempt.fen)
     setTree(nextTree)
     setCurrentNodeId(nodeId)
-    void saveGame(games[selectedIndex].url, { pgn: games[selectedIndex].pgn, tree: nextTree, summary })
+    setHighlightSquare(null)
+    const gameUrl = games[selectedIndex].url
+    const gamePgn = games[selectedIndex].pgn
+    void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
+    void analyzeVariationMove(nodeId, currentNodeId, gameUrl, gamePgn)
     return true
+  }
+
+  /**
+   * Best-move (★) and Hint (💡) buttons: same underlying action under
+   * different framing (see backlog). Reads the current node's already-
+   * computed `eval.bestMove` if available — every analyzed node has one,
+   * mainline or variation — falling back to evaluating on demand for a
+   * node the background analysis hasn't reached yet. Reveals it as a new
+   * line (just like a played move) and highlights the piece that plays it.
+   */
+  async function revealBestMove() {
+    if (!tree || !currentNodeId || selectedIndex === null || revealingBestMove) return
+    const node = tree.nodes[currentNodeId]
+    const gameUrl = games[selectedIndex].url
+    const gamePgn = games[selectedIndex].pgn
+    let bestMove = node.eval?.bestMove
+
+    setRevealingBestMove(true)
+    try {
+      if (!bestMove) {
+        const engine = engineRef.current
+        if (!engine) return
+        try {
+          const depth = analysisDepthFor(isMobile())
+          const result = await engine.evaluateFen(node.fen, depth)
+          if (engineRef.current !== engine) return
+          bestMove = result.bestMove
+          setTree((prev) => (prev?.nodes[currentNodeId] ? attachEval(prev, currentNodeId, result) : prev))
+        } catch {
+          return
+        }
+      }
+      if (!bestMove) return
+
+      const attempt = tryMoveSan(node.fen, bestMove)
+      if (!attempt) return
+
+      const latestTree = treeRef.current ?? tree
+      const { tree: nextTree, nodeId } = addMove(latestTree, currentNodeId, attempt.san, attempt.fen)
+      setTree(nextTree)
+      setCurrentNodeId(nodeId)
+      setHighlightSquare(attempt.from)
+      void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
+      void analyzeVariationMove(nodeId, currentNodeId, gameUrl, gamePgn)
+    } finally {
+      setRevealingBestMove(false)
+    }
   }
 
   const currentFen = useMemo(() => {
@@ -257,12 +370,31 @@ export default function App() {
                     interactive
                     onMoveAttempt={handleMoveAttempt}
                     orientation={boardOrientation}
+                    highlightSquare={highlightSquare ?? undefined}
                   />
                 </div>
-                <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={setCurrentNodeId} />
+                <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />
+                <div className="reveal-controls">
+                  <button
+                    className="reveal-button best-move-button"
+                    onClick={revealBestMove}
+                    disabled={revealingBestMove}
+                    aria-label="Reveal best move"
+                  >
+                    ★ Best move
+                  </button>
+                  <button
+                    className="reveal-button hint-button"
+                    onClick={revealBestMove}
+                    disabled={revealingBestMove}
+                    aria-label="Hint"
+                  >
+                    💡 Hint
+                  </button>
+                </div>
               </div>
               <div className="side-panels">
-                <MoveList tree={tree} currentNodeId={currentNodeId} onSelectNode={setCurrentNodeId} />
+                <MoveList tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />
                 <CoachingPanel
                   summary={summary}
                   currentMoveTag={currentCoaching}

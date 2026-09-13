@@ -101,6 +101,45 @@
   cursor: default;
 }
 
+.reveal-controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.reveal-button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0.4rem 0.6rem;
+}
+
+.reveal-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.best-move-button {
+  border: 1px solid #2e7d32;
+  background: rgba(46, 125, 50, 0.08);
+  color: #2e7d32;
+}
+
+.best-move-button:hover:not(:disabled) {
+  background: rgba(46, 125, 50, 0.18);
+}
+
+.hint-button {
+  border: 1px solid #b8860b;
+  background: rgba(184, 134, 11, 0.08);
+  color: #b8860b;
+}
+
+.hint-button:hover:not(:disabled) {
+  background: rgba(184, 134, 11, 0.18);
+}
+
 .side-panels {
   flex: 1 1 280px;
   display: flex;

@@ -56,8 +56,13 @@ function renderLine(
       )
     }
 
-    const mainChildId = node.childIds.find((id) => tree.nodes[id].isMainline)
-    const variationChildIds = node.childIds.filter((id) => id !== mainChildId)
+    // A node's first-ever child is "this line continuing" (whether that
+    // line is the actual mainline or a variation being explored); any
+    // later sibling is a real branch off it. Using `isMainline` here
+    // instead would misfire inside a variation, where every node is
+    // `isMainline: false` — see moveNavigation.ts's `lastDescendant`,
+    // which already relies on this same childIds[0] convention.
+    const [mainChildId, ...variationChildIds] = node.childIds
 
     for (const variationRootId of variationChildIds) {
       items.push(

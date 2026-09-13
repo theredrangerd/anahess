@@ -21,3 +21,23 @@ export function tryMove(fen: string, from: string, to: string): MoveAttempt | nu
     return null
   }
 }
+
+export interface SanMoveAttempt extends MoveAttempt {
+  from: string
+  to: string
+}
+
+/**
+ * Plays an already-known SAN move (e.g. the engine's `bestMove`, for the
+ * best-move/hint buttons) against a FEN, returning the resulting FEN plus
+ * the from/to squares so the board can highlight the piece that moved.
+ */
+export function tryMoveSan(fen: string, san: string): SanMoveAttempt | null {
+  const chess = new Chess(fen)
+  try {
+    const move = chess.move(san)
+    return { san: move.san, fen: chess.fen(), from: move.from, to: move.to }
+  } catch {
+    return null
+  }
+}

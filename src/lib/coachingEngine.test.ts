@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { coachGame } from './coachingEngine'
+import { coachGame, coachMove } from './coachingEngine'
 import type { EvalResult } from '../types'
 
 function evalSeq(cps: number[]): EvalResult[] {
@@ -192,5 +192,31 @@ describe('coachGame', () => {
     const { summary } = coachGame(moves, evals)
 
     expect(summary.summaryText).toMatch(/1 blunder/i)
+  })
+})
+
+describe('coachMove', () => {
+  // Exercises the single-move entry point used to coach a variation move
+  // as it's played, outside a full-game batch (see App.tsx's analyze-as-
+  // you-go path). Same tagging rules as coachGame, just called one move
+  // at a time with an explicit "eval of the position before this move".
+  it('tags a book-ply move with no commentary, even with no prevEval', () => {
+    const move = coachMove(0, 'e4', undefined, { evalCp: 20, bestMove: 'e4' })
+    expect(move).toEqual({ ply: 0, tag: 'book', explanation: '' })
+  })
+
+  it('tags a post-book move against an explicit prevEval the same way coachGame would', () => {
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4' }
+    const currentEval: EvalResult = { evalCp: -280, bestMove: 'e4' }
+    const move = coachMove(8, 'Nf3', prevEval, currentEval)
+
+    expect(move.tag).toBe('blunder')
+    expect(move.explanation).toContain('3.0')
+  })
+
+  it('tags a move matching prevEval.bestMove as best', () => {
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Bc4' }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Nf6' }
+    expect(coachMove(9, 'Bc4', prevEval, currentEval).tag).toBe('best')
   })
 })
