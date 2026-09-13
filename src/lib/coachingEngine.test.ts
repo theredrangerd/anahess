@@ -154,6 +154,38 @@ describe('coachGame', () => {
     expect(black.coachedMoves[9].tag).not.toBe('blunder')
   })
 
+  it('varies the phrasing across multiple best-tagged moves instead of repeating one line', () => {
+    // 6 moves, each matching the engine's recommended move at the prior ply -> all tagged 'best'.
+    const moves = Array(6).fill('e4')
+    const evals: EvalResult[] = evalSeq(Array(6).fill(20))
+    const { coachedMoves } = coachGame([...Array(8).fill('e4'), ...moves], [...evalSeq(Array(8).fill(20)), ...evals])
+
+    const bestExplanations = coachedMoves.filter((m) => m.tag === 'best').map((m) => m.explanation)
+    expect(new Set(bestExplanations).size).toBeGreaterThan(1)
+  })
+
+  it('includes the approximate pawn loss in a blunder explanation', () => {
+    // Same fixture as the "~300cp swing" blunder test above: 300cp = 3.0 pawns.
+    const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
+    const evals = evalSeq([...Array(8).fill(20), -280, -280])
+    const { coachedMoves } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].explanation).toContain('3.0')
+  })
+
+  it('explains a missed-mate blunder in terms of the forced mate, not a raw (and here near-zero) pawn swing', () => {
+    // Same fixture as the "White move ... mate < 0" blunder test above — the
+    // eval swing itself is tiny (20 -> 25), so a pawns-lost phrasing here
+    // would misleadingly read as "about 0.0 pawns lost".
+    const moves = Array(10).fill('e4')
+    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), 25, 25])
+    evals[8] = { evalCp: 25, bestMove: 'e4', mate: -3 }
+    const { coachedMoves } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].explanation).toContain('mate in 3')
+    expect(coachedMoves[8].explanation).not.toContain('pawns lost')
+  })
+
   it('produces an encouraging summary mentioning blunder count', () => {
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -280, -280])

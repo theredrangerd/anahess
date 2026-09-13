@@ -3,11 +3,28 @@ import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
 const BOOK_PLY_COUNT = 8
 
 const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
-  best: ['That was the engine\'s top choice — great move!'],
-  good: ['A solid, reasonable move.'],
-  inaccuracy: ['That move gives up a small edge — there was a better option.'],
-  mistake: ['That move loses a meaningful advantage. Worth a second look.'],
-  blunder: ['That move loses material or the game outright — a costly slip.'],
+  best: [
+    "That was the engine's top choice — great move!",
+    'Best move on the board — nice find.',
+    "Right out of the engine's playbook — well played.",
+  ],
+  good: [
+    'A solid, reasonable move.',
+    'Sound move — no complaints here.',
+    'A reasonable choice for this position.',
+  ],
+  inaccuracy: [
+    'That move gives up a small edge — there was a better option.',
+    "Slightly loose — the engine saw something a bit stronger.",
+  ],
+  mistake: [
+    'That move loses a meaningful advantage. Worth a second look.',
+    'A costlier slip than it looks — the position swung noticeably.',
+  ],
+  blunder: [
+    'That move loses material or the game outright — a costly slip.',
+    'A serious error — that handed over a big chunk of the advantage.',
+  ],
 }
 
 /** Signed centipawn loss for the side to move, relative to the position before their move. */
@@ -27,12 +44,31 @@ function tagForLoss(loss: number, isBestMove: boolean): MoveTag {
   return 'good'
 }
 
-function explanationFor(tag: MoveTag, san: string): string {
-  if (tag === 'book' || tag === 'best' || tag === 'good') {
-    return tag === 'book' ? '' : GENERIC_TEMPLATES[tag][0]
-  }
+/**
+ * Cycles through a tag's phrasing pool by ply so the same tag doesn't always
+ * produce the exact same sentence (e.g. every "best" move repeating
+ * verbatim). Deterministic — no randomness, so tests stay reproducible.
+ */
+function pickPhrasing(tag: Exclude<MoveTag, 'book'>, ply: number): string {
   const pool = GENERIC_TEMPLATES[tag]
-  return `${san}: ${pool[0]}`
+  return pool[ply % pool.length]
+}
+
+function explanationFor(tag: MoveTag, san: string, ply: number, lossCp: number, mateIn?: number): string {
+  if (tag === 'book') return ''
+  const phrasing = pickPhrasing(tag, ply)
+  if (tag === 'best' || tag === 'good') return phrasing
+  // A missed-mate blunder's raw centipawn swing can be tiny or even negative
+  // (mate scores don't behave like ordinary eval deltas) — describe the
+  // forced mate itself rather than a misleading pawn count.
+  if (mateIn !== undefined) {
+    return `${san}: ${phrasing} (hands over a forced mate in ${mateIn})`
+  }
+  // Otherwise reference the actual size of the swing so worse mistakes read
+  // as worse, rather than every inaccuracy/mistake/blunder sounding
+  // interchangeable.
+  const pawnsLost = (lossCp / 100).toFixed(1)
+  return `${san}: ${phrasing} (about ${pawnsLost} pawns lost)`
 }
 
 function buildSummary(coachedMoves: CoachedMove[]): GameSummary {
@@ -85,7 +121,8 @@ export function coachGame(
     const isBestMove = san === evals[ply - 1]?.bestMove
     const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
 
-    return { ply, tag, explanation: explanationFor(tag, san) }
+    const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
+    return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }
   })
 
   return { coachedMoves, summary: buildSummary(coachedMoves) }
