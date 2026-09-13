@@ -100,13 +100,45 @@ export class StockfishEngine {
   // Stockfish only ever tracks one position/search at a time, so every
   // evaluateFen call — analyzeGame's own sequential batch as well as any
   // on-demand calls fired from outside it (variation moves played in quick
-  // succession, best-move/hint) — is chained onto this queue rather than
+  // succession, best-move/hint) — runs through this queue rather than
   // talking to the worker directly. Without it, overlapping calls send
   // interleaved "position"/"go" commands to the single shared worker, and
   // since send()'s message listeners aren't correlated to a specific
   // request, whichever call's listener happens to see a response line
   // first claims it — corrupting or losing results for the others.
-  private queue: Promise<void> = Promise.resolve()
+  //
+  // A plain FIFO isn't enough on its own, though: background analyze-as-
+  // you-go calls (one per move, queued automatically) can pile up several
+  // real engine searches deep after a long, quickly-played line, and a
+  // user clicking best-move/hint right after shouldn't have to wait behind
+  // all of them. `evaluateFenPriority` inserts at the FRONT of the queue
+  // instead — jumping ahead of anything not yet started, but never
+  // touching whichever request is already mid-search (that's the same
+  // interleaving corruption this queue exists to prevent).
+  private queue: Array<() => Promise<void>> = []
+  private processingQueue = false
+
+  private runQueued<T>(task: () => Promise<T>, priority: boolean): Promise<T> {
+    return new Promise((resolve, reject) => {
+      // Runs the task and only settles once it's actually done, so
+      // drainQueue's `await` below waits for one queued search to finish
+      // before starting the next.
+      const entry = () => task().then(resolve, reject)
+      if (priority) this.queue.unshift(entry)
+      else this.queue.push(entry)
+      void this.drainQueue()
+    })
+  }
+
+  private async drainQueue(): Promise<void> {
+    if (this.processingQueue) return
+    this.processingQueue = true
+    while (this.queue.length > 0) {
+      const next = this.queue.shift()!
+      await next()
+    }
+    this.processingQueue = false
+  }
 
   constructor() {
     try {
@@ -176,19 +208,22 @@ export class StockfishEngine {
    * Evaluates a single position. Public so callers can analyze a
    * hypothetical/variation move on demand (see App.tsx's analyze-as-you-go
    * and best-move/hint handling), not just the sequential `analyzeGame`
-   * batch below. Queued (see `queue`'s comment) so concurrent callers never
-   * talk to the worker at the same time.
+   * batch below. Queued behind anything already queued (see `queue`'s
+   * comment) so concurrent callers never talk to the worker at once.
    */
   evaluateFen(fen: string, depth: number): Promise<EvalResult> {
-    const run = () => this.runEvaluateFen(fen, depth)
-    const result = this.queue.then(run, run)
-    // Keep the queue moving even if this evaluation failed — a rejection
-    // here must not permanently jam every evaluateFen call queued after it.
-    this.queue = result.then(
-      () => undefined,
-      () => undefined
-    )
-    return result
+    return this.runQueued(() => this.runEvaluateFen(fen, depth), false)
+  }
+
+  /**
+   * Same as `evaluateFen`, but jumps ahead of anything else queued (not yet
+   * started) instead of joining the back of it. For best-move/hint: a user
+   * clicking that button shouldn't have to wait behind a backlog of
+   * automatic analyze-as-you-go calls built up from quickly exploring a
+   * long line.
+   */
+  evaluateFenPriority(fen: string, depth: number): Promise<EvalResult> {
+    return this.runQueued(() => this.runEvaluateFen(fen, depth), true)
   }
 
   private async runEvaluateFen(fen: string, depth: number): Promise<EvalResult> {

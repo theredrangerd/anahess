@@ -1,6 +1,17 @@
 import { describe, it, expect, vi } from 'vitest'
 import { uciToSan, parseUciLines, normalizeToWhitePerspective, StockfishEngine } from './stockfishEngine'
 
+// Drains the microtask queue several times over — the queue/priority tests
+// below trigger a chain of several .then() hops per step (message listener
+// -> send()'s resolve -> runEvaluateFen's return -> the queue's own
+// drain loop advancing to the next entry), more than a single
+// `await Promise.resolve()` reliably flushes.
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve()
+  }
+}
+
 describe('parseUciLines', () => {
   it('extracts centipawn eval and best move', () => {
     const result = parseUciLines(['info depth 12 score cp 35 pv e2e4', 'bestmove e2e4'])
@@ -240,8 +251,7 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       const p1 = engine.evaluateFen(fen1, 10)
       const p2 = engine.evaluateFen(fen2, 10)
 
-      await Promise.resolve()
-      await Promise.resolve()
+      await flushMicrotasks()
       // Only fen1's commands should have reached the worker so far — fen2's
       // must wait for fen1's search to finish, not interleave with it.
       expect(worker.sentCommands).toEqual([`position fen ${fen1}`, 'go depth 10'])
@@ -249,8 +259,7 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       worker.resolveNext()
       await p1
 
-      await Promise.resolve()
-      await Promise.resolve()
+      await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
         `position fen ${fen1}`,
         'go depth 10',
@@ -260,6 +269,61 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
 
       worker.resolveNext()
       await p2
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+
+  it('evaluateFenPriority jumps ahead of calls still waiting in the queue', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = SequencedFakeWorker
+
+    try {
+      const engine = new StockfishEngine()
+      const worker = SequencedFakeWorker.lastInstance
+      const fenBackground1 = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      const fenBackground2 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+      const fenUrgent = '8/8/8/8/8/8/8/K6k w - - 0 1'
+
+      // Simulates a backlog of automatic analyze-as-you-go calls built up
+      // from quickly exploring a long line: fenBackground1's search starts
+      // immediately (nothing queued ahead of it yet), fenBackground2 is
+      // still waiting behind it.
+      engine.evaluateFen(fenBackground1, 10)
+      const backgroundQueued = engine.evaluateFen(fenBackground2, 10)
+      // A user clicking best-move/hint right after shouldn't wait behind
+      // fenBackground2 — only behind whatever's already mid-search.
+      const urgent = engine.evaluateFenPriority(fenUrgent, 10)
+
+      await flushMicrotasks()
+      expect(worker.sentCommands).toEqual([`position fen ${fenBackground1}`, 'go depth 10'])
+
+      // fenBackground1 finishes -> the priority request should run NEXT,
+      // ahead of fenBackground2 even though fenBackground2 was queued first.
+      worker.resolveNext()
+      await flushMicrotasks()
+      expect(worker.sentCommands).toEqual([
+        `position fen ${fenBackground1}`,
+        'go depth 10',
+        `position fen ${fenUrgent}`,
+        'go depth 10',
+      ])
+
+      worker.resolveNext()
+      await urgent
+      await flushMicrotasks()
+      expect(worker.sentCommands).toEqual([
+        `position fen ${fenBackground1}`,
+        'go depth 10',
+        `position fen ${fenUrgent}`,
+        'go depth 10',
+        `position fen ${fenBackground2}`,
+        'go depth 10',
+      ])
+
+      worker.resolveNext()
+      await backgroundQueued
     } finally {
       globalThis.Worker = originalWorker
     }

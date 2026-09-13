@@ -3,6 +3,7 @@ import { act } from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import App from './App'
 import { fetchRecentGames } from './lib/chesscomApi'
+import { STARTING_FEN } from './lib/gameTree'
 import type { ChesscomGame } from './types'
 
 vi.mock('./lib/chesscomApi', () => ({ fetchRecentGames: vi.fn() }))
@@ -95,5 +96,56 @@ describe('App — analyze-as-you-go', () => {
     await waitFor(() => {
       expect(screen.getByText('-0.8')).toBeTruthy()
     })
+  })
+})
+
+describe('App — Best move vs Hint buttons', () => {
+  let originalWorker: typeof Worker
+
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([GAME])
+    originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RespondingFakeWorker
+  })
+
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  async function openGame() {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /alice.*bob/i }))
+    await screen.findByText(/no notable blunders/i)
+  }
+
+  it('Hint highlights the piece but does not play the move', async () => {
+    await openGame()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hint' }))
+    })
+
+    await waitFor(() => {
+      expect(lastChessboardProps.customSquareStyles).toBeTruthy()
+    })
+    // The board must still be sitting at the starting position — Hint only
+    // points at the piece, it never plays the move for the player.
+    expect(lastChessboardProps.position).toBe(STARTING_FEN)
+  })
+
+  it('Best move highlights the piece AND plays the move', async () => {
+    await openGame()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal best move' }))
+    })
+
+    await waitFor(() => {
+      expect(lastChessboardProps.customSquareStyles).toBeTruthy()
+    })
+    expect(lastChessboardProps.position).not.toBe(STARTING_FEN)
   })
 })

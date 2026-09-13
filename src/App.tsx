@@ -278,35 +278,45 @@ export default function App() {
   }
 
   /**
-   * Best-move (★) and Hint (💡) buttons: same underlying action under
-   * different framing (see backlog). Reads the current node's already-
-   * computed `eval.bestMove` if available — every analyzed node has one,
-   * mainline or variation — falling back to evaluating on demand for a
-   * node the background analysis hasn't reached yet. Reveals it as a new
-   * line (just like a played move) and highlights the piece that plays it.
+   * Shared by the Best-move and Hint buttons: the current node's best move,
+   * SAN. Reads the already-computed `eval.bestMove` if available — every
+   * analyzed node has one, mainline or variation — falling back to
+   * evaluating on demand for a node the background analysis hasn't reached
+   * yet. Uses `evaluateFenPriority` for that fallback rather than the
+   * plain queued `evaluateFen`: a user clicking one of these buttons
+   * shouldn't have to wait behind a backlog of automatic analyze-as-you-go
+   * calls built up from quickly exploring a long line — see
+   * stockfishEngine.ts's `evaluateFenPriority`.
+   */
+  async function getBestMoveSan(node: MoveNode, currentNodeId: string): Promise<string | null> {
+    if (node.eval?.bestMove) return node.eval.bestMove
+    const engine = engineRef.current
+    if (!engine) return null
+    try {
+      const depth = analysisDepthFor(isMobile())
+      const result = await engine.evaluateFenPriority(node.fen, depth)
+      if (engineRef.current !== engine) return null
+      setTree((prev) => (prev?.nodes[currentNodeId] ? attachEval(prev, currentNodeId, result) : prev))
+      return result.bestMove || null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Best-move (★) button: reveals the engine's best move for the current
+   * position as a new line (just like a played move) and highlights the
+   * piece that plays it.
    */
   async function revealBestMove() {
     if (!tree || !currentNodeId || selectedIndex === null || revealingBestMove) return
     const node = tree.nodes[currentNodeId]
     const gameUrl = games[selectedIndex].url
     const gamePgn = games[selectedIndex].pgn
-    let bestMove = node.eval?.bestMove
 
     setRevealingBestMove(true)
     try {
-      if (!bestMove) {
-        const engine = engineRef.current
-        if (!engine) return
-        try {
-          const depth = analysisDepthFor(isMobile())
-          const result = await engine.evaluateFen(node.fen, depth)
-          if (engineRef.current !== engine) return
-          bestMove = result.bestMove
-          setTree((prev) => (prev?.nodes[currentNodeId] ? attachEval(prev, currentNodeId, result) : prev))
-        } catch {
-          return
-        }
-      }
+      const bestMove = await getBestMoveSan(node, currentNodeId)
       if (!bestMove) return
 
       const attempt = tryMoveSan(node.fen, bestMove)
@@ -319,6 +329,29 @@ export default function App() {
       setHighlightSquare(attempt.from)
       void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
       void analyzeVariationMove(nextTree.nodes[nodeId], currentNodeId, gameUrl, gamePgn)
+    } finally {
+      setRevealingBestMove(false)
+    }
+  }
+
+  /**
+   * Hint (💡) button: unlike Best-move, this doesn't play anything — it
+   * only highlights the piece that would make the engine's best move, so
+   * the player still has to find the destination themselves.
+   */
+  async function revealHint() {
+    if (!tree || !currentNodeId || revealingBestMove) return
+    const node = tree.nodes[currentNodeId]
+
+    setRevealingBestMove(true)
+    try {
+      const bestMove = await getBestMoveSan(node, currentNodeId)
+      if (!bestMove) return
+
+      const attempt = tryMoveSan(node.fen, bestMove)
+      if (!attempt) return
+
+      setHighlightSquare(attempt.from)
     } finally {
       setRevealingBestMove(false)
     }
@@ -392,7 +425,7 @@ export default function App() {
                   </button>
                   <button
                     className="reveal-button hint-button"
-                    onClick={revealBestMove}
+                    onClick={revealHint}
                     disabled={revealingBestMove}
                     aria-label="Hint"
                   >
