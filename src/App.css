@@ -30,9 +30,75 @@
   flex-wrap: wrap;
 }
 
-.board-wrapper {
+.board-column {
   flex: 1 1 400px;
   max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.board-with-eval {
+  display: flex;
+  flex-direction: row;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.board-wrapper {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.eval-bar {
+  flex: 0 0 22px;
+  display: flex;
+  align-items: flex-end;
+  background: #3c3c3c;
+  border-radius: 4px;
+  overflow: visible;
+}
+
+.eval-bar-fill {
+  position: relative;
+  width: 100%;
+  background: #f0f0f0;
+  border-radius: 0 0 4px 4px;
+  transition: height 0.3s ease;
+}
+
+.eval-bar-label {
+  position: absolute;
+  top: -1.15rem;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.move-controls {
+  display: flex;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.move-controls button {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #2c3e50;
+  border-radius: 4px;
+  padding: 0.4rem 0.6rem;
+}
+
+.move-controls button:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.move-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .side-panels {

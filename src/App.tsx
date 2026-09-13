@@ -20,7 +20,9 @@ import { loadSavedGame, saveGame } from './lib/gamePersistence'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
+import { EvalBar } from './components/EvalBar'
 import { MoveList } from './components/MoveList'
+import { MoveControls } from './components/MoveControls'
 import { CoachingPanel } from './components/CoachingPanel'
 import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress } from './types'
 
@@ -247,12 +249,18 @@ export default function App() {
             </div>
             <p className="game-termination">{describeTermination(games[selectedIndex])}</p>
             <div className="game-view">
-              <Board
-                fen={currentFen}
-                interactive
-                onMoveAttempt={handleMoveAttempt}
-                orientation={boardOrientation}
-              />
+              <div className="board-column">
+                <div className="board-with-eval">
+                  <EvalBar evalResult={tree.nodes[currentNodeId].eval} />
+                  <Board
+                    fen={currentFen}
+                    interactive
+                    onMoveAttempt={handleMoveAttempt}
+                    orientation={boardOrientation}
+                  />
+                </div>
+                <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={setCurrentNodeId} />
+              </div>
               <div className="side-panels">
                 <MoveList tree={tree} currentNodeId={currentNodeId} onSelectNode={setCurrentNodeId} />
                 <CoachingPanel
