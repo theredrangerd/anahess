@@ -4,6 +4,8 @@ import { evalBarFillPercent, evalBarLabel } from '../lib/evalBar'
 
 interface EvalBarProps {
   evalResult: EvalResult | undefined
+  /** The position's FEN, used to detect an already-checkmated position (see evalBar.ts). */
+  fen: string
 }
 
 /**
@@ -12,9 +14,9 @@ interface EvalBarProps {
  * Always oriented White-at-bottom regardless of board orientation, since
  * the underlying evalCp/mate are themselves always White-relative.
  */
-export function EvalBar({ evalResult }: EvalBarProps) {
-  const fillPercent = evalBarFillPercent(evalResult)
-  const label = evalBarLabel(evalResult)
+export function EvalBar({ evalResult, fen }: EvalBarProps) {
+  const fillPercent = evalBarFillPercent(evalResult, fen)
+  const label = evalBarLabel(evalResult, fen)
 
   return (
     <div className="eval-bar" aria-label={`Evaluation: ${label || 'not yet analyzed'}`}>

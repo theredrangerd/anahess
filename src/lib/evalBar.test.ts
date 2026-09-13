@@ -37,6 +37,24 @@ describe('evalBarFillPercent', () => {
   it('defaults to 50 (neutral) when there is no eval yet', () => {
     expect(evalBarFillPercent(undefined)).toBe(50)
   })
+
+  it('goes fully White when White delivered checkmate, even though the engine\'s "mate 0" score is sign-ambiguous', () => {
+    // Position after 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6?? 4.Qxf7# (Scholar's mate).
+    // The engine reports "score mate 0" for an already-checkmated position,
+    // which normalizeToWhitePerspective negates to -0 for Black-to-move
+    // positions — and -0 > 0 is just as false as 0 > 0, so the naive
+    // mate-sign check always read this as a Black win regardless of who
+    // actually delivered the mate. Checking board state directly sidesteps
+    // that ambiguity entirely.
+    const fenAfterScholarsMate = 'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4'
+    expect(evalBarFillPercent({ evalCp: -0, bestMove: '', mate: -0 }, fenAfterScholarsMate)).toBe(100)
+  })
+
+  it('goes fully Black when Black delivered checkmate', () => {
+    // Fool's mate: 1.f3 e5 2.g4 Qh4#.
+    const fenAfterFoolsMate = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
+    expect(evalBarFillPercent({ evalCp: 0, bestMove: '', mate: 0 }, fenAfterFoolsMate)).toBe(0)
+  })
 })
 
 describe('evalBarLabel', () => {
@@ -62,5 +80,15 @@ describe('evalBarLabel', () => {
 
   it('is blank when there is no eval yet', () => {
     expect(evalBarLabel(undefined)).toBe('')
+  })
+
+  it('shows "1-0" when White delivered checkmate', () => {
+    const fenAfterScholarsMate = 'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4'
+    expect(evalBarLabel({ evalCp: -0, bestMove: '', mate: -0 }, fenAfterScholarsMate)).toBe('1-0')
+  })
+
+  it('shows "0-1" when Black delivered checkmate', () => {
+    const fenAfterFoolsMate = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
+    expect(evalBarLabel({ evalCp: 0, bestMove: '', mate: 0 }, fenAfterFoolsMate)).toBe('0-1')
   })
 })

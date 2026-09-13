@@ -251,7 +251,7 @@ export default function App() {
             <div className="game-view">
               <div className="board-column">
                 <div className="board-with-eval">
-                  <EvalBar evalResult={tree.nodes[currentNodeId].eval} />
+                  <EvalBar evalResult={tree.nodes[currentNodeId].eval} fen={tree.nodes[currentNodeId].fen} />
                   <Board
                     fen={currentFen}
                     interactive
