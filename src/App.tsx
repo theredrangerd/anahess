@@ -25,7 +25,7 @@ import { EvalBar } from './components/EvalBar'
 import { MoveList } from './components/MoveList'
 import { MoveControls } from './components/MoveControls'
 import { CoachingPanel } from './components/CoachingPanel'
-import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress } from './types'
+import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress, MoveNode } from './types'
 
 const USERNAME_STORAGE_KEY = 'anahess.username'
 
@@ -219,12 +219,19 @@ export default function App() {
    * "analyze as you go" for lines that weren't covered by the initial
    * batch analysis. No-ops if the node's already analyzed (replaying an
    * existing child) or if the game's been switched away from mid-flight.
+   *
+   * Takes the node itself (read from the tree the caller already has in
+   * hand right after addMove) rather than re-deriving it from `nodeId` via
+   * treeRef: this function is invoked synchronously right after setTree,
+   * in the same tick — treeRef.current only gets synced by an effect that
+   * runs after React commits, so it's still the *previous* tree at that
+   * point. For a brand-new node that's fine for an existing (replayed)
+   * node, but a genuinely new one wouldn't exist in it yet, silently
+   * skipping analysis for every new hypothetical move.
    */
-  async function analyzeVariationMove(nodeId: string, parentId: string, gameUrl: string, gamePgn: string) {
+  async function analyzeVariationMove(node: MoveNode, parentId: string, gameUrl: string, gamePgn: string) {
     const engine = engineRef.current
-    if (!engine) return
-    const node = treeRef.current?.nodes[nodeId]
-    if (!node || node.eval) return
+    if (!engine || node.eval) return
 
     const depth = analysisDepthFor(isMobile())
     let evalResult
@@ -239,12 +246,12 @@ export default function App() {
     if (engineRef.current !== engine) return
 
     setTree((prev) => {
-      if (!prev || !prev.nodes[nodeId]) return prev
-      const ply = getPath(prev, nodeId).length - 1
+      if (!prev || !prev.nodes[node.id]) return prev
+      const ply = getPath(prev, node.id).length - 1
       const prevEval = prev.nodes[parentId]?.eval
-      const withEval = attachEval(prev, nodeId, evalResult)
+      const withEval = attachEval(prev, node.id, evalResult)
       const coached = coachMove(ply, node.san ?? '', prevEval, evalResult)
-      const withCoaching = attachCoaching(withEval, nodeId, {
+      const withCoaching = attachCoaching(withEval, node.id, {
         tag: coached.tag,
         explanation: coached.explanation,
       })
@@ -266,7 +273,7 @@ export default function App() {
     const gameUrl = games[selectedIndex].url
     const gamePgn = games[selectedIndex].pgn
     void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
-    void analyzeVariationMove(nodeId, currentNodeId, gameUrl, gamePgn)
+    void analyzeVariationMove(nextTree.nodes[nodeId], currentNodeId, gameUrl, gamePgn)
     return true
   }
 
@@ -311,7 +318,7 @@ export default function App() {
       setCurrentNodeId(nodeId)
       setHighlightSquare(attempt.from)
       void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
-      void analyzeVariationMove(nodeId, currentNodeId, gameUrl, gamePgn)
+      void analyzeVariationMove(nextTree.nodes[nodeId], currentNodeId, gameUrl, gamePgn)
     } finally {
       setRevealingBestMove(false)
     }
