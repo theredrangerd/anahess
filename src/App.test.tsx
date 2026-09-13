@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { Chess } from 'chess.js'
 import App from './App'
 import { fetchRecentGames } from './lib/chesscomApi'
 import { STARTING_FEN } from './lib/gameTree'
@@ -19,13 +20,19 @@ vi.mock('react-chessboard', () => ({
   },
 }))
 
-const GAME: ChesscomGame = {
-  pgn: '1. e4 e5 *',
-  url: 'https://chess.com/game/1',
-  end_time: 1700000000,
-  time_control: '600',
-  white: { username: 'alice', result: 'win' },
-  black: { username: 'bob', result: 'checkmated' },
+// Each describe block below uses its own URL — the saved-game cache lives
+// in fake-indexeddb, which persists across tests within this file, so
+// sharing one URL would let a later test load an earlier test's already-
+// saved (and differently-analyzed) tree instead of parsing/analyzing fresh.
+function makeGame(url: string): ChesscomGame {
+  return {
+    pgn: '1. e4 e5 *',
+    url,
+    end_time: 1700000000,
+    time_control: '600',
+    white: { username: 'alice', result: 'win' },
+    black: { username: 'bob', result: 'checkmated' },
+  }
 }
 
 // Responds to every `go depth` command with a fixed eval/best-move line, so
@@ -56,7 +63,7 @@ describe('App — analyze-as-you-go', () => {
   let originalWorker: typeof Worker
 
   beforeEach(() => {
-    vi.mocked(fetchRecentGames).mockResolvedValue([GAME])
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/analyze-as-you-go')])
     originalWorker = globalThis.Worker
     // @ts-expect-error -- test stub, only implements what StockfishEngine uses
     globalThis.Worker = RespondingFakeWorker
@@ -103,7 +110,7 @@ describe('App — Best move vs Hint buttons', () => {
   let originalWorker: typeof Worker
 
   beforeEach(() => {
-    vi.mocked(fetchRecentGames).mockResolvedValue([GAME])
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/best-move-vs-hint')])
     originalWorker = globalThis.Worker
     // @ts-expect-error -- test stub, only implements what StockfishEngine uses
     globalThis.Worker = RespondingFakeWorker
@@ -147,5 +154,67 @@ describe('App — Best move vs Hint buttons', () => {
       expect(lastChessboardProps.customSquareStyles).toBeTruthy()
     })
     expect(lastChessboardProps.position).not.toBe(STARTING_FEN)
+  })
+})
+
+describe('App — Best move critiques the viewed move, not a reply to it', () => {
+  // Always suggests Nc6 (UCI b8c6) — legal for Black immediately after
+  // 1.e4 (the position BEFORE e5, the move under test), which is what
+  // lets this test tell "critiqued e5's parent" apart from "replied to
+  // e5" by checking the resulting board position.
+  class FixedMoveFakeWorker {
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      if (!command.startsWith('go depth')) return
+      const bestmoveEvent = { data: 'bestmove b8c6' } as MessageEvent
+      queueMicrotask(() => this.listeners.forEach((l) => l(bestmoveEvent)))
+    }
+    terminate(): void {}
+  }
+
+  let originalWorker: typeof Worker
+
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/critique-viewed-move')])
+    originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = FixedMoveFakeWorker
+  })
+
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  it('reveals the alternative to the viewed move (branching from its parent), not a reply to it', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /alice.*bob/i }))
+    await screen.findByText(/no notable blunders/i)
+
+    // View e5 (Black's move) — Best move should show what Black should
+    // have played INSTEAD of e5 (computed from the position after just
+    // 1.e4), not the best White reply to e5.
+    fireEvent.click(screen.getByRole('button', { name: 'e5' }))
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reveal best move' }))
+    })
+
+    const chess = new Chess()
+    chess.move('e4')
+    chess.move('Nc6')
+    const expectedFen = chess.fen()
+
+    await waitFor(() => {
+      expect(lastChessboardProps.position).toBe(expectedFen)
+    })
   })
 })

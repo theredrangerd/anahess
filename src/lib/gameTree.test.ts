@@ -7,6 +7,7 @@ import {
   getMainlinePath,
   attachEval,
   attachCoaching,
+  referenceNodeForReveal,
 } from './gameTree'
 
 const FEN_AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
@@ -68,6 +69,25 @@ describe('getPath', () => {
     const mainline = getMainlinePath(tree)
     const path = getPath(tree, mainline[1].id)
     expect(path.map((n) => n.san)).toEqual([null, 'e4', 'e5'])
+  })
+})
+
+describe('referenceNodeForReveal', () => {
+  // Best-move/hint should critique the move actually played — showing what
+  // should have been played INSTEAD of it, chess.com-style — not suggest a
+  // reply to it. That means the position to evaluate is the parent's (the
+  // position before the viewed move), not the viewed node's own.
+  it('returns the parent of a played move', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
+    const mainline = getMainlinePath(tree)
+    expect(referenceNodeForReveal(tree, mainline[1].id).id).toBe(mainline[0].id)
+  })
+
+  // The root has no move leading to it to critique — there's nothing
+  // "played" yet, so it's its own reference (the best move to play now).
+  it('returns the root itself when viewing the start of the game', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
+    expect(referenceNodeForReveal(tree, tree.rootId).id).toBe(tree.rootId)
   })
 })
 

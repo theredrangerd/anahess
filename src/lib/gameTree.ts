@@ -99,6 +99,20 @@ export function getMainlinePath(tree: GameTree): MoveNode[] {
   return path
 }
 
+/**
+ * The node whose position "best move"/"hint" should be computed from, for
+ * `nodeId`. Chess.com-style critique of a move shows what should have been
+ * played INSTEAD of it, not a suggested reply to it — so that's the
+ * node's PARENT (the position before its move), not the node itself
+ * (whose own `eval.bestMove` is advice for the *opponent's* reply). The
+ * root has no move leading to it to critique, so it's its own reference —
+ * there, "best move" just means the best move to play from here.
+ */
+export function referenceNodeForReveal(tree: GameTree, nodeId: string): MoveNode {
+  const node = tree.nodes[nodeId]
+  return node.parentId ? tree.nodes[node.parentId] : node
+}
+
 function updateNode(tree: GameTree, nodeId: string, patch: Partial<MoveNode>): GameTree {
   return {
     rootId: tree.rootId,

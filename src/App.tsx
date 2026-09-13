@@ -15,6 +15,7 @@ import {
   createTreeFromMainline,
   getMainlinePath,
   getPath,
+  referenceNodeForReveal,
 } from './lib/gameTree'
 import { tryMove, tryMoveSan } from './lib/chessMove'
 import { loadSavedGame, saveGame } from './lib/gamePersistence'
@@ -278,7 +279,7 @@ export default function App() {
   }
 
   /**
-   * Shared by the Best-move and Hint buttons: the current node's best move,
+   * Shared by the Best-move and Hint buttons: `referenceNode`'s best move,
    * SAN. Reads the already-computed `eval.bestMove` if available — every
    * analyzed node has one, mainline or variation — falling back to
    * evaluating on demand for a node the background analysis hasn't reached
@@ -288,15 +289,15 @@ export default function App() {
    * calls built up from quickly exploring a long line — see
    * stockfishEngine.ts's `evaluateFenPriority`.
    */
-  async function getBestMoveSan(node: MoveNode, currentNodeId: string): Promise<string | null> {
-    if (node.eval?.bestMove) return node.eval.bestMove
+  async function getBestMoveSan(referenceNode: MoveNode): Promise<string | null> {
+    if (referenceNode.eval?.bestMove) return referenceNode.eval.bestMove
     const engine = engineRef.current
     if (!engine) return null
     try {
       const depth = analysisDepthFor(isMobile())
-      const result = await engine.evaluateFenPriority(node.fen, depth)
+      const result = await engine.evaluateFenPriority(referenceNode.fen, depth)
       if (engineRef.current !== engine) return null
-      setTree((prev) => (prev?.nodes[currentNodeId] ? attachEval(prev, currentNodeId, result) : prev))
+      setTree((prev) => (prev?.nodes[referenceNode.id] ? attachEval(prev, referenceNode.id, result) : prev))
       return result.bestMove || null
     } catch {
       return null
@@ -304,53 +305,60 @@ export default function App() {
   }
 
   /**
-   * Best-move (★) button: reveals the engine's best move for the current
-   * position as a new line (just like a played move) and highlights the
-   * piece that plays it.
+   * Best-move (★) button: chess.com-style critique of the currently-viewed
+   * move — reveals what should have been played INSTEAD of it (a sibling
+   * variation branching from its parent), not a suggested reply to it. At
+   * the very start of the game (no move to critique yet) this instead
+   * shows the best move to play from there. Highlights the piece that
+   * plays the revealed move.
    */
   async function revealBestMove() {
     if (!tree || !currentNodeId || selectedIndex === null || revealingBestMove) return
-    const node = tree.nodes[currentNodeId]
+    const referenceNode = referenceNodeForReveal(tree, currentNodeId)
     const gameUrl = games[selectedIndex].url
     const gamePgn = games[selectedIndex].pgn
 
     setRevealingBestMove(true)
     try {
-      const bestMove = await getBestMoveSan(node, currentNodeId)
+      const bestMove = await getBestMoveSan(referenceNode)
       if (!bestMove) return
 
-      const attempt = tryMoveSan(node.fen, bestMove)
+      const attempt = tryMoveSan(referenceNode.fen, bestMove)
       if (!attempt) return
 
       const latestTree = treeRef.current ?? tree
-      const { tree: nextTree, nodeId } = addMove(latestTree, currentNodeId, attempt.san, attempt.fen)
+      const { tree: nextTree, nodeId } = addMove(latestTree, referenceNode.id, attempt.san, attempt.fen)
       setTree(nextTree)
       setCurrentNodeId(nodeId)
       setHighlightSquare(attempt.from)
       void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
-      void analyzeVariationMove(nextTree.nodes[nodeId], currentNodeId, gameUrl, gamePgn)
+      void analyzeVariationMove(nextTree.nodes[nodeId], referenceNode.id, gameUrl, gamePgn)
     } finally {
       setRevealingBestMove(false)
     }
   }
 
   /**
-   * Hint (💡) button: unlike Best-move, this doesn't play anything — it
-   * only highlights the piece that would make the engine's best move, so
-   * the player still has to find the destination themselves.
+   * Hint (💡) button: same critique as Best-move (what should have been
+   * played instead of the currently-viewed move), but doesn't play
+   * anything — it navigates back to the position where that choice was
+   * made (so the highlighted square lines up with what's on the board)
+   * and only highlights the piece, leaving the destination for the player
+   * to find themselves.
    */
   async function revealHint() {
     if (!tree || !currentNodeId || revealingBestMove) return
-    const node = tree.nodes[currentNodeId]
+    const referenceNode = referenceNodeForReveal(tree, currentNodeId)
 
     setRevealingBestMove(true)
     try {
-      const bestMove = await getBestMoveSan(node, currentNodeId)
+      const bestMove = await getBestMoveSan(referenceNode)
       if (!bestMove) return
 
-      const attempt = tryMoveSan(node.fen, bestMove)
+      const attempt = tryMoveSan(referenceNode.fen, bestMove)
       if (!attempt) return
 
+      if (referenceNode.id !== currentNodeId) setCurrentNodeId(referenceNode.id)
       setHighlightSquare(attempt.from)
     } finally {
       setRevealingBestMove(false)
