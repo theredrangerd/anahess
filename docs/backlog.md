@@ -12,7 +12,18 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. Stockfish eval score isn't visualized
+#### 1. No jump-to-start/end navigation, and no on-screen move controls
+Arrow-key stepping through moves works, but there's no way to jump straight to the start or end
+of the game, and there's no clickable alternative for when she'd rather not use the keyboard.
+- **Area:** game view / move navigation
+- **Solutions** (both worth doing, not alternatives to each other):
+  1. **Up/Down arrow keys** jump to the very first / very last position of the game (Home/End-
+     style), alongside the existing Left/Right single-step behavior.
+  2. **On-screen button row**, Chess.com-style: a "◀" (step back) and "▶" (step forward) button
+     sandwiching a "▶ Play" button in the middle. Play auto-advances through the mainline moves
+     with a multi-second delay between each, until paused/stopped or the end is reached.
+
+#### 2. Stockfish eval score isn't visualized
 The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
 - **Area:** engine analysis / board UI
 - **Options:**
@@ -21,20 +32,6 @@ The engine's evaluation (e.g. +1, -2) is computed but not shown anywhere.
      faithful to the "emulate Chess.com" goal.
   2. **Numeric badge only** — just show the current eval number (e.g. "+1.4") near the move
      list, no bar graphic. Much less UI work, sacrifices the at-a-glance visual read a bar gives.
-
-#### 2. Move-quality feedback messages are too shallow/repetitive
-Feedback like "Congrats, that was the best move the engine found" repeats for many moves with
-little variation.
-- **Area:** coaching feedback / engine commentary
-- **Options:**
-  1. **Threshold-based classification + varied phrasing** — classify each move by eval delta
-     into tiers (best/excellent/good/inaccuracy/mistake/blunder, à la Chess.com) and pick from a
-     larger pool of phrasings per tier, optionally referencing the actual eval swing or how
-     close it was to the top engine choice. Deterministic, no new dependencies.
-  2. **LLM-generated commentary** — send the position/move/eval context to a language model to
-     generate freeform coaching text per move. More natural variety, but adds latency, cost,
-     and a new dependency for what's otherwise a client-side/offline tool — likely overkill
-     here.
 
 #### 3. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
@@ -49,6 +46,30 @@ _(none yet)_
 
 ## Done
 
+### No label identifying which game is currently open
+The game view now shows a header line above the board with the opponent's name, which color she
+played, the game's date, and an outcome badge — built entirely from data already fetched for the
+list (`playerColor`/`opponentUsername` added to `src/lib/gameResult.ts`; `App.tsx`'s existing
+`boardOrientation` calculation now reuses `playerColor` too instead of duplicating the comparison).
+- Commit: `7fe195c` on `fix/stockfish-cleanup-race`
+- **Area:** game view UI (`src/App.tsx`, `src/lib/gameResult.ts`)
+
+### Player Elo/ratings aren't shown on the game list
+Each game row in the list now shows both players' ratings next to their names (e.g.
+"alice (1200) vs bob (1150)"), sourced from the Chess.com API's existing `white.rating`/
+`black.rating` fields; the parenthetical is simply omitted if a rating is missing.
+- Commit: `0cebae9` on `fix/stockfish-cleanup-race`
+- **Area:** game list UI (`src/components/GameList.tsx`, `src/types.ts`)
+
+### Move-quality feedback messages are too shallow/repetitive
+Went with the threshold-based option. Each tag (best/good/inaccuracy/mistake/blunder) now has a
+small pool of phrasings, cycled deterministically by ply so repeated moves don't read identically.
+Inaccuracy/mistake/blunder explanations now also state the approximate pawns lost, computed from
+the actual eval swing — except missed-mate blunders, which describe the forced mate distance
+instead, since the raw centipawn swing there can be near-zero and misleading.
+- Commit: `0e1de54` on `fix/stockfish-cleanup-race`
+- **Area:** coaching feedback (`src/lib/coachingEngine.ts`)
+
 ### Stockfish engine throws on cleanup when a game is switched away from mid-analysis
 Root cause: `send()`'s `cleanup()` closure read the mutable `this.worker` field instead of the
 specific worker instance its listener was attached to. Switching games mid-analysis calls
@@ -57,7 +78,7 @@ call's timeout later fired, `cleanup()` dereferenced `null`. Fixed by capturing 
 local `const` inside `send()` and using that reference throughout, so cleanup no longer depends
 on the mutable field's value at fire time. Covered by a new regression test using a fake
 `Worker` and fake timers that reproduces the race.
-- Commit: TBD on `main`
+- Commit: `ecb7e04` on `main`
 - **Area:** engine analysis (`src/lib/stockfishEngine.ts`)
 
 ### Selected game doesn't scroll into view / appears hidden below the game list
