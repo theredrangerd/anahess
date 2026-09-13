@@ -12,7 +12,52 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. Overall aesthetic is too bare-bones/minimalist
+#### 1. Variation move list double-indents lines you're actively playing out
+When exploring a hypothetical line, the first off-mainline move correctly nests one level in the
+move list — but every move played directly after that (continuing that very same line) nests yet
+another level, as if each one were a brand-new branch off the last.
+- **Area:** move list UI / variation tree (`src/components/MoveList.tsx`, `src/lib/gameTree.ts`)
+- **Likely root cause:** `renderLine`'s "same line continuing, or a new branch?" check is
+  `node.isMainline`, which is only ever `true` for the actual game mainline — every move played
+  inside a variation is `isMainline: false` (see `addMove` in `gameTree.ts`). So once already
+  inside a variation, `renderLine` has no way left to tell "just the next move in this line"
+  apart from "an actual branch point," and nests deeper on every single move. Keyboard/
+  `MoveControls` navigation already solves the equivalent problem correctly by always treating a
+  node's first child (`childIds[0]`) as "the same line continuing" and any *other* children as
+  the real branches (see `lastDescendant`/`nextNodeForKey` in `moveNavigation.ts`); `renderLine`
+  should likely use that same rule instead of `isMainline`.
+
+#### 2. Hypothetical/variation moves don't get Stockfish analysis
+Only the mainline of a saved game is evaluated/coached today (a known v1 limitation carried over
+from the variation-persistence work) — moves played out in an explored line have no eval bar
+reading, no move-quality tag, and no coaching explanation. This also blocks a real "best
+move"/hint feature (#3 below) from working inside an explored line, since there's no engine
+`bestMove` computed for those positions yet.
+- **Area:** engine analysis / variation tree (`src/lib/gameTree.ts`, `src/lib/stockfishEngine.ts`, `src/App.tsx`)
+- **Options:**
+  1. **Analyze as you go** — the moment a variation move is played, evaluate just that one FEN
+     (a single `evaluateFen` call, not a full `analyzeGame` batch) and attach the result to the
+     new node. Keeps the eval bar/coaching "live" while exploring, at the cost of a short engine
+     round-trip after each move.
+  2. **Analyze on demand** — don't evaluate proactively; only run the engine on a variation
+     position when something actually needs it (e.g. opening the eval bar's tooltip, or pressing
+     Best Move/Hint from #3). Less engine work overall, but the eval bar/coaching panel would
+     show "not yet analyzed" while browsing a variation instead of a real reading.
+
+#### 3. No "reveal best move" / hint controls
+Chess.com-style helpers for seeing what the engine would have played from the current position.
+- **Area:** engine analysis / board UI, move controls
+- **Feature request:**
+  - **Best move button** — green star icon. Pressed: opens a new hypothetical line with the
+    engine's best move for the current position added as the next move, and highlights the piece
+    on the board that makes that move.
+  - **Hint button** — yellow lightbulb icon. Pressed: same underlying behavior (opens the line
+    with the best move added, highlights the piece that plays it) — the two buttons are the same
+    action under different framing/icon (a stronger "just show me" vs. a softer "give me a hint").
+- **Depends on:** #2, for this to work inside an already-explored variation rather than only on
+  the mainline (which already has a `bestMove` computed per position today).
+
+#### 4. Overall aesthetic is too bare-bones/minimalist
 Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
 not really a "pick an option" fix — just flagged for a future design session.
 - **Area:** visual design
