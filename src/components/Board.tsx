@@ -10,6 +10,12 @@ interface BoardProps {
   highlightSquare?: string
 }
 
+// Board square colors are constant across light/dark theme — like a physical
+// wooden set, the board itself doesn't flip with the page's color scheme.
+const LIGHT_SQUARE = '#f3e7d8'
+const DARK_SQUARE = '#b9835f'
+const HIGHLIGHT_SQUARE = 'rgba(224, 117, 79, 0.55)' // --color-accent, translucent
+
 export function Board({ fen, interactive, onMoveAttempt, orientation = 'white', highlightSquare }: BoardProps) {
   return (
     <div className="board-wrapper">
@@ -19,8 +25,10 @@ export function Board({ fen, interactive, onMoveAttempt, orientation = 'white', 
         autoPromoteToQueen
         onPieceDrop={(from, to) => onMoveAttempt(from, to)}
         boardOrientation={orientation}
+        customLightSquareStyle={{ backgroundColor: LIGHT_SQUARE }}
+        customDarkSquareStyle={{ backgroundColor: DARK_SQUARE }}
         customSquareStyles={
-          highlightSquare ? { [highlightSquare]: { backgroundColor: 'rgba(255, 215, 0, 0.5)' } } : undefined
+          highlightSquare ? { [highlightSquare]: { backgroundColor: HIGHLIGHT_SQUARE } } : undefined
         }
       />
     </div>

@@ -12,12 +12,7 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. Overall aesthetic is too bare-bones/minimalist
-Intentionally minimal for now; revisit with a real visual design pass later. Not urgent, and
-not really a "pick an option" fix — just flagged for a future design session.
-- **Area:** visual design
-
-#### 2. No sound effects on moves
+#### 1. No sound effects on moves
 Add sound effects to moves (and probably captures/checks/checkmate too) for a better feel,
 Chess.com-style.
 - **Area:** board UI / feel
@@ -29,6 +24,20 @@ Chess.com-style.
 _(none yet)_
 
 ## Done
+
+### Overall aesthetic was too bare-bones/minimalist
+Went with a "cute and simple" chess-club identity, distinct from Chess.com's own look rather
+than mirroring it — warm cream/charcoal neutrals (light + dark, following
+`prefers-color-scheme`, no manual toggle) with a soft coral pastel accent, Lora serif for
+headings/summary text paired with the existing system sans for UI/body text. All color moved
+into CSS custom-property tokens in `index.css` (`--color-*`) instead of the hardcoded hex
+scattered through `App.css`. The board itself is recolored to cream/walnut squares via
+`react-chessboard`'s `customLightSquareStyle`/`customDarkSquareStyle` props (kept constant
+across light/dark, like a physical set); the best-move highlight now uses the accent color.
+Previously-unstyled panels (coaching panel, username form, empty/error states) got card
+treatment to match. Tag and outcome-badge colors got theme-aware variants tuned for contrast
+in both modes.
+- **Area:** visual design (`src/index.css`, `src/App.css`, `src/components/Board.tsx`, `index.html`)
 
 ### Variation move list double-indented lines you were actively playing out
 Root cause: `renderLine`'s "same line continuing, or a new branch?" check was `node.isMainline`,

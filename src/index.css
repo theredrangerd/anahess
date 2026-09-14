@@ -1,13 +1,88 @@
-/* src/index.css — minimal base styles only.
+/* src/index.css — design tokens + minimal base styles.
    (The Vite scaffold's template boilerplate — #social icon rules, a
    hardcoded 1126px centered #root that fought .app's 960px max-width —
-   was removed; App.css owns all app layout.) */
+   was removed; App.css owns all app layout.)
+
+   Palette: warm, "cute and simple" — cream/charcoal neutrals with a soft
+   coral accent, light and dark variants below. All color use elsewhere in
+   the app goes through these tokens rather than hardcoded hex. */
 
 :root {
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Lora', Georgia, 'Times New Roman', serif;
+  --radius: 10px;
+  --radius-sm: 6px;
+
+  /* Light theme (default) */
+  --color-bg: #fbf6f0;
+  --color-bg-elevated: #ffffff;
+  --color-text: #3a2f2a;
+  --color-text-muted: #8a7b73;
+  --color-border: #e8dccf;
+  --color-accent: #e0754f;
+  --color-accent-text: #b8532f;
+  --color-accent-soft: #fbe6dc;
+  --color-accent-contrast: #fffaf6;
+
+  --color-tag-blunder: #c0392b;
+  --color-tag-mistake: #d35400;
+  --color-tag-inaccuracy: #a9760b;
+  --color-tag-good: #2f8558;
+  --color-tag-best: #2f8558;
+  --color-tag-book: var(--color-text-muted);
+
+  --color-hint: #b8860b;
+  --color-hint-soft: rgba(184, 134, 11, 0.1);
+
+  --color-outcome-win-bg: #dcf3e3;
+  --color-outcome-win-text: #227a4b;
+  --color-outcome-loss-bg: #fbe1de;
+  --color-outcome-loss-text: #b23a28;
+  --color-outcome-draw-bg: #ece3da;
+  --color-outcome-draw-text: #7a6e67;
+
+  --board-light-square: #f3e7d8;
+  --board-dark-square: #b9835f;
+
+  color-scheme: light;
+  font-family: var(--font-sans);
+  color: var(--color-text);
+  background: var(--color-bg);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-bg: #241f1c;
+    --color-bg-elevated: #2d2622;
+    --color-text: #f1e7dd;
+    --color-text-muted: #b5a89d;
+    --color-border: #453a33;
+    --color-accent: #ee8b64;
+    --color-accent-text: #f2a37e;
+    --color-accent-soft: #3d2c23;
+    --color-accent-contrast: #241f1c;
+
+    --color-tag-blunder: #ef7b6b;
+    --color-tag-mistake: #f0975a;
+    --color-tag-inaccuracy: #dcb14f;
+    --color-tag-good: #6fcf97;
+    --color-tag-best: #6fcf97;
+    --color-tag-book: var(--color-text-muted);
+
+    --color-hint: #dcb14f;
+    --color-hint-soft: rgba(220, 177, 79, 0.14);
+
+    --color-outcome-win-bg: #1e3a2a;
+    --color-outcome-win-text: #86e0ac;
+    --color-outcome-loss-bg: #3d231f;
+    --color-outcome-loss-text: #f2998a;
+    --color-outcome-draw-bg: #3a322c;
+    --color-outcome-draw-text: #cabdb1;
+  }
 }
 
 body {
@@ -15,7 +90,8 @@ body {
 }
 
 h1 {
+  font-family: var(--font-serif);
+  font-weight: 600;
   font-size: 2rem;
-  font-weight: 500;
   margin: 1rem 0;
 }

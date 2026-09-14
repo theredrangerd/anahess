@@ -1,26 +1,27 @@
-/* src/App.css */
+/* src/App.css — component layout + styling, built on the tokens in index.css */
 .app {
   display: flex;
   flex-direction: column;
   max-width: 960px;
   margin: 0 auto;
   padding: 1rem;
-  font-family: system-ui, sans-serif;
 }
 
 .back-button {
   align-self: flex-start;
   font: inherit;
   cursor: pointer;
-  background: transparent;
-  border: 1px solid #2c3e50;
-  border-radius: 4px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   padding: 0.4rem 0.75rem;
   margin-bottom: 1rem;
 }
 
 .back-button:hover {
-  background: rgba(0, 0, 0, 0.06);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .game-view {
@@ -48,22 +49,24 @@
 .board-wrapper {
   flex: 1 1 auto;
   min-width: 0;
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 .eval-bar {
   flex: 0 0 22px;
   display: flex;
   align-items: flex-end;
-  background: #3c3c3c;
-  border-radius: 4px;
+  background: var(--color-border);
+  border-radius: var(--radius-sm);
   overflow: visible;
 }
 
 .eval-bar-fill {
   position: relative;
   width: 100%;
-  background: #f0f0f0;
-  border-radius: 0 0 4px 4px;
+  background: var(--color-accent-contrast);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   transition: height 0.3s ease;
 }
 
@@ -74,6 +77,7 @@
   transform: translateX(-50%);
   font-size: 0.7rem;
   font-weight: 600;
+  color: var(--color-text-muted);
   white-space: nowrap;
 }
 
@@ -86,14 +90,16 @@
 .move-controls button {
   font: inherit;
   cursor: pointer;
-  background: transparent;
-  border: 1px solid #2c3e50;
-  border-radius: 4px;
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   padding: 0.4rem 0.6rem;
 }
 
 .move-controls button:hover:not(:disabled) {
-  background: rgba(0, 0, 0, 0.06);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .move-controls button:disabled {
@@ -110,9 +116,10 @@
 
 .reveal-button {
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
-  border-radius: 4px;
-  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.7rem;
 }
 
 .reveal-button:disabled {
@@ -121,23 +128,25 @@
 }
 
 .best-move-button {
-  border: 1px solid #2e7d32;
-  background: rgba(46, 125, 50, 0.08);
-  color: #2e7d32;
+  border: 1px solid var(--color-tag-good);
+  background: var(--color-accent-soft);
+  color: var(--color-tag-good);
 }
 
 .best-move-button:hover:not(:disabled) {
-  background: rgba(46, 125, 50, 0.18);
+  background: var(--color-tag-good);
+  color: var(--color-accent-contrast);
 }
 
 .hint-button {
-  border: 1px solid #b8860b;
-  background: rgba(184, 134, 11, 0.08);
-  color: #b8860b;
+  border: 1px solid var(--color-hint);
+  background: var(--color-hint-soft);
+  color: var(--color-hint);
 }
 
 .hint-button:hover:not(:disabled) {
-  background: rgba(184, 134, 11, 0.18);
+  background: var(--color-hint);
+  color: var(--color-accent-contrast);
 }
 
 .side-panels {
@@ -160,9 +169,21 @@
 .move-list {
   display: flex;
   flex-wrap: wrap;
+  align-content: flex-start;
   gap: 0.25rem;
   max-height: 20rem;
   overflow-y: auto;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 0.6rem;
+}
+
+.game-list {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 .move-list button,
@@ -170,8 +191,9 @@
   font: inherit;
   cursor: pointer;
   background: transparent;
+  color: var(--color-text);
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 0.15rem 0.4rem;
   text-align: left;
 }
@@ -179,47 +201,56 @@
 .game-list button {
   display: block;
   width: 100%;
-  padding: 0.4rem 0.6rem;
+  border-radius: 0;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.game-list li:last-child button {
+  border-bottom: none;
 }
 
 .move-list button:hover,
 .game-list button:hover {
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--color-accent-soft);
 }
 
 /* Currently displayed move in the move list. Deliberately does NOT set
    `color`, so the per-move .tag-* colors stay visible. */
 .move-list button.current {
-  background: #ffe9b0;
-  border-color: #2c3e50;
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
   font-weight: 700;
 }
 
 /* Selected game in the game list. */
 .game-list button.selected {
-  background: #eaf2fb;
-  border-color: #2c3e50;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
   font-weight: 600;
 }
 
 .game-header {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.6rem;
   flex-wrap: wrap;
   margin-bottom: 0.25rem;
 }
 
 .game-header-players {
+  font-family: var(--font-serif);
   font-weight: 600;
+  font-size: 1.15rem;
 }
 
 .game-header-date {
-  color: #666;
+  color: var(--color-text-muted);
 }
 
 .game-termination {
   font-weight: 600;
+  color: var(--color-text-muted);
   margin: 0 0 0.5rem;
 }
 
@@ -228,13 +259,13 @@
   font-size: 0.75rem;
   font-weight: 700;
   padding: 0.05rem 0.4rem;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   margin-right: 0.3rem;
 }
 
-.outcome-win { background: #d4f4dd; color: #1e7e34; }
-.outcome-loss { background: #fbdcdc; color: #c0392b; }
-.outcome-draw { background: #e6e6e6; color: #555; }
+.outcome-win { background: var(--color-outcome-win-bg); color: var(--color-outcome-win-text); }
+.outcome-loss { background: var(--color-outcome-loss-bg); color: var(--color-outcome-loss-text); }
+.outcome-draw { background: var(--color-outcome-draw-bg); color: var(--color-outcome-draw-text); }
 
 .variation {
   list-style: none;
@@ -243,16 +274,97 @@
 
 .variation-line {
   margin: 0.15rem 0 0.15rem 1rem;
-  padding-left: 0.5rem;
-  border-left: 2px solid rgba(0, 0, 0, 0.15);
+  padding: 0.4rem 0 0.4rem 0.5rem;
+  border: none;
+  border-left: 2px solid var(--color-border);
+  border-radius: 0;
+  background: none;
   max-height: none;
 }
 
-.tag-blunder { color: #c0392b; font-weight: bold; }
-.tag-mistake { color: #d35400; }
-.tag-inaccuracy { color: #f39c12; }
-.tag-good, .tag-best { color: #27ae60; }
+.tag-blunder { color: var(--color-tag-blunder); font-weight: bold; }
+.tag-mistake { color: var(--color-tag-mistake); }
+.tag-inaccuracy { color: var(--color-tag-inaccuracy); }
+.tag-good, .tag-best { color: var(--color-tag-good); }
 .tag-book { color: inherit; }
+
+.coaching-panel {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  color: var(--color-text-muted);
+}
+
+.coaching-panel .summary {
+  font-family: var(--font-serif);
+  font-style: italic;
+  color: var(--color-text);
+  margin: 0 0 0.5rem;
+}
+
+.coaching-panel .move-explanation {
+  margin: 0;
+}
+
+.username-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.username-form label {
+  color: var(--color-text-muted);
+}
+
+.username-form input {
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
+}
+
+.username-form input:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.username-form button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.45rem 0.9rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.username-form button:hover {
+  filter: brightness(1.08);
+}
+
+.empty-state {
+  color: var(--color-text-muted);
+}
+
+.error {
+  color: var(--color-tag-blunder);
+}
+
+.error button {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: none;
+  text-decoration: underline;
+  padding: 0;
+}
 
 @media (max-width: 768px) {
   .game-view {
