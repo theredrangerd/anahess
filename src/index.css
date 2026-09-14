@@ -44,6 +44,12 @@
   --board-light-square: #f3e7d8;
   --board-dark-square: #b9835f;
 
+  /* Eval bar: kept punchier and constant across light/dark (like the board
+     squares) so the White/Black split reads at a glance instead of blending
+     into the page's muted neutrals. */
+  --eval-bar-white: #fffaf3;
+  --eval-bar-black: #4a2f1f;
+
   color-scheme: light;
   font-family: var(--font-sans);
   color: var(--color-text);

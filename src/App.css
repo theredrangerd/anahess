@@ -57,7 +57,7 @@
   flex: 0 0 22px;
   display: flex;
   align-items: flex-end;
-  background: var(--color-border);
+  background: var(--eval-bar-black);
   border-radius: var(--radius-sm);
   overflow: visible;
 }
@@ -65,19 +65,23 @@
 .eval-bar-fill {
   position: relative;
   width: 100%;
-  background: var(--color-accent-contrast);
+  background: var(--eval-bar-white);
   border-radius: 0 0 var(--radius-sm) var(--radius-sm);
   transition: height 0.3s ease;
 }
 
 .eval-bar-label {
   position: absolute;
-  top: -1.15rem;
+  top: -0.65rem;
   left: 50%;
   transform: translateX(-50%);
   font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--color-text-muted);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-accent-contrast);
+  background: var(--color-accent);
+  padding: 0.15rem 0.35rem;
+  border-radius: 999px;
   white-space: nowrap;
 }
 

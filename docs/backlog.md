@@ -12,10 +12,23 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. No sound effects on moves
+#### 1. Buttons need a visual pass
+All the buttons (move controls, best-move/hint, back, username form) should look nicer.
+Direction not yet nailed down — revisit with a proper design pass.
+- **Area:** visual design / buttons
+
+#### 2. No sound effects on moves
 Add sound effects to moves (and probably captures/checks/checkmate too) for a better feel,
 Chess.com-style.
 - **Area:** board UI / feel
+
+#### 3. Eval bar shows no value for the game's starting position
+Minor, found while investigating a reported "engine analysis is broken" issue that turned out
+to be a local dev server not running (see Done, below) — not a real bug in this app. But along
+the way: the root node of the move tree (before White's first move) never gets an eval attached
+during the initial batch analysis, only the moves after it, so the bar reads "not yet analyzed"
+there even once the rest of the game is fully analyzed.
+- **Area:** engine analysis (`src/App.tsx`'s mainline `attachEval` loop, or `getMainlinePath`)
 
 ---
 
@@ -24,6 +37,23 @@ Chess.com-style.
 _(none yet)_
 
 ## Done
+
+### Eval bar color scheme didn't pop enough
+Kept it within the warm palette rather than going stark black/white, but pushed contrast up:
+the fill/track now use dedicated `--eval-bar-white`/`--eval-bar-black` tokens (crisp cream vs.
+deep walnut) held constant across light/dark theme, like the board squares already are, instead
+of the muted `--color-border`/`--color-accent-contrast` theme tokens it shared with everything
+else. The score label is now a solid accent-colored pill sitting right at the fill boundary
+instead of small muted text above it.
+- **Area:** visual design (`src/index.css`, `src/App.css`)
+
+### "Engine analysis is broken — eval bar doesn't work" (false alarm)
+Reproduced the full flow (fresh game, watch analysis run to completion) in both `npm run dev`
+and a production build (`npm run build` + `npm run preview`); the engine, analysis progress, and
+eval bar all worked correctly both times, no console errors. Turned out the local dev server
+just wasn't running when the app was opened. No code change — see the real (minor) finding this
+surfaced above, in Backlog.
+- **Area:** engine analysis (investigation only)
 
 ### Overall aesthetic was too bare-bones/minimalist
 Went with a "cute and simple" chess-club identity, distinct from Chess.com's own look rather
