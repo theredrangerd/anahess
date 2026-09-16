@@ -1,4 +1,5 @@
 import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
+import { centipawnLoss } from './centipawnLoss'
 
 const BOOK_PLY_COUNT = 8
 
@@ -25,15 +26,6 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
     'That move loses material or the game outright — a costly slip.',
     'A serious error — that handed over a big chunk of the advantage.',
   ],
-}
-
-/** Signed centipawn loss for the side to move, relative to the position before their move. */
-function centipawnLoss(prevEvalCp: number, currentEvalCp: number, whiteToMove: boolean): number {
-  const swing = currentEvalCp - prevEvalCp
-  // evalCp is always from White's perspective. A White move loses value when the
-  // eval drops (swing negative) -> loss = -swing. A Black move loses value when the
-  // eval rises (swing positive, i.e. gets better for White / worse for Black) -> loss = swing.
-  return whiteToMove ? -swing : swing
 }
 
 function tagForLoss(loss: number, isBestMove: boolean): MoveTag {
