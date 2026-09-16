@@ -77,3 +77,13 @@ export function describeTermination(game: ChesscomGame): string {
   if (black.result === 'win') return `Black won by ${label(white.result)}`
   return 'Game result unknown'
 }
+
+/** Natural-language date for the game list (e.g. "Aug 21, 2026"), from Chess.com's end_time (epoch seconds). */
+export function formatGameDate(endTimeSeconds: number): string {
+  return new Date(endTimeSeconds * 1000).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}

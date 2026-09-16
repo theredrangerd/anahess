@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { outcomeForPlayer, describeTermination, playerColor, opponentUsername } from './gameResult'
+import { outcomeForPlayer, describeTermination, playerColor, opponentUsername, formatGameDate } from './gameResult'
 import type { ChesscomGame } from '../types'
 
 function game(overrides: Partial<ChesscomGame> = {}): ChesscomGame {
@@ -104,5 +104,13 @@ describe('opponentUsername', () => {
 
   it("returns white's username when the named player is black", () => {
     expect(opponentUsername(game(), 'bob')).toBe('alice')
+  })
+})
+
+describe('formatGameDate', () => {
+  it('formats an epoch-seconds timestamp as a natural-language date', () => {
+    // Aug 21 2026, 12:00 UTC — noon avoids any local-timezone date-boundary shift.
+    const epochSeconds = Date.UTC(2026, 7, 21, 12, 0, 0) / 1000
+    expect(formatGameDate(epochSeconds)).toBe('Aug 21, 2026')
   })
 })
