@@ -1,6 +1,6 @@
 // src/lib/gameParser.test.ts
 import { describe, it, expect } from 'vitest'
-import { parseGame } from './gameParser'
+import { parseGame, pgnMoveCount } from './gameParser'
 
 const SAMPLE_PGN = `[Event "Live Chess"]
 [White "alice"]
@@ -39,5 +39,19 @@ describe('parseGame', () => {
 
 *`
     expect(parseGame(abortedPgn)).toBeNull()
+  })
+})
+
+describe('pgnMoveCount', () => {
+  it('counts the plies in a valid PGN', () => {
+    expect(pgnMoveCount('1. e4 e5 2. Nf3 *')).toBe(3)
+  })
+
+  it('returns 0 for an unparseable PGN', () => {
+    expect(pgnMoveCount('not a pgn')).toBe(0)
+  })
+
+  it('returns 0 for a PGN with headers but no moves', () => {
+    expect(pgnMoveCount('[Event "Aborted"]\n*')).toBe(0)
   })
 })

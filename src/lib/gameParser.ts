@@ -41,3 +41,18 @@ export function parseGame(pgn: string): ParsedGame | null {
     },
   }
 }
+
+/**
+ * Just the move count from a PGN — cheap enough to run per row in the game
+ * list without the full per-ply FEN replay `parseGame` does. Returns 0 for
+ * anything unparseable, same graceful-degradation contract as `parseGame`.
+ */
+export function pgnMoveCount(pgn: string): number {
+  const chess = new Chess()
+  try {
+    chess.loadPgn(pgn)
+  } catch {
+    return 0
+  }
+  return chess.history().length
+}
