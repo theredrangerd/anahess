@@ -28,3 +28,19 @@ export async function saveGame(
 ): Promise<void> {
   await setItem<SavedGame>(STORES.GAMES, gameId, { schemaVersion: SCHEMA_VERSION, ...data })
 }
+
+/**
+ * Batch-reads each game's cached summary (or null if it's never been
+ * analyzed), keyed by game id. Used by the game list to show a real
+ * accuracy figure for games that have been opened at least once, and a
+ * placeholder for the rest — no eager/bulk analysis involved.
+ */
+export async function loadGameSummaries(gameIds: string[]): Promise<Record<string, GameSummary | null>> {
+  const entries = await Promise.all(
+    gameIds.map(async (id): Promise<[string, GameSummary | null]> => {
+      const saved = await loadSavedGame(id)
+      return [id, saved?.summary ?? null]
+    })
+  )
+  return Object.fromEntries(entries)
+}

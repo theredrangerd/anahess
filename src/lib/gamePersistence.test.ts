@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { loadSavedGame, saveGame } from './gamePersistence'
+import { loadSavedGame, saveGame, loadGameSummaries } from './gamePersistence'
 import { setItem, STORES } from './db'
 import type { GameTree } from '../types'
 
@@ -49,5 +49,30 @@ describe('gamePersistence', () => {
     await saveGame('https://chess.com/game/2', { pgn: 'two', tree, summary: null })
     expect((await loadSavedGame('https://chess.com/game/1'))?.pgn).toBe('one')
     expect((await loadSavedGame('https://chess.com/game/2'))?.pgn).toBe('two')
+  })
+})
+
+describe('loadGameSummaries', () => {
+  it('returns null for games that have never been saved', async () => {
+    const result = await loadGameSummaries(['https://chess.com/game/1', 'https://chess.com/game/2'])
+    expect(result).toEqual({
+      'https://chess.com/game/1': null,
+      'https://chess.com/game/2': null,
+    })
+  })
+
+  it("returns each saved game's summary, keyed by game id", async () => {
+    const summary = {
+      blunders: 1,
+      mistakes: 0,
+      inaccuracies: 2,
+      summaryText: '1 blunder, 2 inaccuracies this game',
+      accuracy: { white: 91.2, black: 88.4 },
+    }
+    await saveGame('https://chess.com/game/1', { pgn: '1. e4 *', tree, summary })
+
+    const result = await loadGameSummaries(['https://chess.com/game/1', 'https://chess.com/game/2'])
+    expect(result['https://chess.com/game/1']).toEqual(summary)
+    expect(result['https://chess.com/game/2']).toBeNull()
   })
 })
