@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { loadSavedGame, saveGame } from './gamePersistence'
-import { setItem } from './db'
+import { setItem, STORES } from './db'
 import type { GameTree } from '../types'
 
 const tree: GameTree = {
@@ -35,7 +35,7 @@ describe('gamePersistence', () => {
   })
 
   it('treats a mismatched schema version as a cache miss', async () => {
-    await setItem('https://chess.com/game/1', {
+    await setItem(STORES.GAMES, 'https://chess.com/game/1', {
       schemaVersion: 0,
       pgn: '1. e4 *',
       tree,

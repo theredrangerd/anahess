@@ -4,7 +4,7 @@
 // version mismatch is treated as a cache miss rather than migrated — the
 // caller's fallback is always "just re-analyze," which is cheap enough
 // for a single-user local cache to not need real migrations.
-import { getItem, setItem } from './db'
+import { getItem, setItem, STORES } from './db'
 import type { GameSummary, GameTree } from '../types'
 
 const SCHEMA_VERSION = 1
@@ -17,7 +17,7 @@ export interface SavedGame {
 }
 
 export async function loadSavedGame(gameId: string): Promise<SavedGame | null> {
-  const saved = await getItem<SavedGame>(gameId)
+  const saved = await getItem<SavedGame>(STORES.GAMES, gameId)
   if (!saved || saved.schemaVersion !== SCHEMA_VERSION) return null
   return saved
 }
@@ -26,5 +26,5 @@ export async function saveGame(
   gameId: string,
   data: Omit<SavedGame, 'schemaVersion'>
 ): Promise<void> {
-  await setItem<SavedGame>(gameId, { schemaVersion: SCHEMA_VERSION, ...data })
+  await setItem<SavedGame>(STORES.GAMES, gameId, { schemaVersion: SCHEMA_VERSION, ...data })
 }
