@@ -1,5 +1,6 @@
 import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
 import { centipawnLoss } from './centipawnLoss'
+import { computeAccuracy } from './accuracy'
 
 const BOOK_PLY_COUNT = 8
 
@@ -63,7 +64,7 @@ function explanationFor(tag: MoveTag, san: string, ply: number, lossCp: number, 
   return `${san}: ${phrasing} (about ${pawnsLost} pawns lost)`
 }
 
-function buildSummary(coachedMoves: CoachedMove[]): GameSummary {
+function buildSummary(coachedMoves: CoachedMove[], moves: string[], evals: EvalResult[]): GameSummary {
   const blunders = coachedMoves.filter((m) => m.tag === 'blunder').length
   const mistakes = coachedMoves.filter((m) => m.tag === 'mistake').length
   const inaccuracies = coachedMoves.filter((m) => m.tag === 'inaccuracy').length
@@ -78,7 +79,7 @@ function buildSummary(coachedMoves: CoachedMove[]): GameSummary {
       ? 'Clean game — no notable blunders, mistakes, or inaccuracies flagged!'
       : `${parts.join(', ')} this game — let's look at those.`
 
-  return { blunders, mistakes, inaccuracies, summaryText }
+  return { blunders, mistakes, inaccuracies, summaryText, accuracy: computeAccuracy(moves, evals) }
 }
 
 /**
@@ -131,5 +132,5 @@ export function coachGame(
     coachMove(ply, san, evals[ply - 1], evals[ply])
   )
 
-  return { coachedMoves, summary: buildSummary(coachedMoves) }
+  return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals) }
 }

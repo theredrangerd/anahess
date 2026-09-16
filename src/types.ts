@@ -42,6 +42,7 @@ export interface GameSummary {
   mistakes: number
   inaccuracies: number
   summaryText: string
+  accuracy: { white: number; black: number }
 }
 
 export interface AnalysisProgress {
