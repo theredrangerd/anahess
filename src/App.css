@@ -184,11 +184,113 @@
   padding: 0.6rem;
 }
 
+.favorites-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
 .game-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.game-card {
+  display: grid;
+  grid-template-columns: 3.2rem 1fr 3rem 6rem auto auto;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  overflow: hidden;
+  padding: 0.5rem 0.75rem;
+}
+
+.game-card-timecontrol {
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.game-card-players {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.game-card-player {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.game-card-player-name {
+  font-family: var(--font-serif);
+}
+
+.player-color-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  border: 1px solid var(--color-border);
+  flex: 0 0 auto;
+}
+
+.player-color-white { background: var(--eval-bar-white); }
+.player-color-black { background: var(--eval-bar-black); }
+
+.game-card-accuracy {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.game-card-moves {
+  grid-row: 1 / span 2;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.game-card-date {
+  grid-row: 1 / span 2;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.game-card-review {
+  grid-row: 1 / span 2;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.game-card-review:hover {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.game-card-favorite {
+  grid-row: 1 / span 2;
+  font: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  color: var(--color-accent);
 }
 
 .move-list button,
