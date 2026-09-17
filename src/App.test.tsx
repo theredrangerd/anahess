@@ -9,6 +9,10 @@ import type { ChesscomGame } from './types'
 
 vi.mock('./lib/chesscomApi', () => ({ fetchRecentGames: vi.fn() }))
 
+beforeEach(() => {
+  globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch
+})
+
 // react-chessboard renders a large internal DOM tree that isn't worth
 // asserting against — capture the props App passes it (in particular
 // onPieceDrop, so the test can play a move without simulating drag events).
@@ -79,7 +83,7 @@ describe('App — analyze-as-you-go', () => {
     fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
     fireEvent.click(screen.getByRole('button', { name: /load games/i }))
 
-    fireEvent.click(await screen.findByRole('button', { name: /alice.*bob/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
 
     // Wait for the initial mainline batch analysis to finish (this short
     // fixture's only two moves are both book-ply, so a clean summary shows).
@@ -124,7 +128,7 @@ describe('App — Best move vs Hint buttons', () => {
     render(<App />)
     fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
     fireEvent.click(screen.getByRole('button', { name: /load games/i }))
-    fireEvent.click(await screen.findByRole('button', { name: /alice.*bob/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
     await screen.findByText(/no notable blunders/i)
   }
 
@@ -196,7 +200,7 @@ describe('App — Best move critiques the viewed move, not a reply to it', () =>
     render(<App />)
     fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
     fireEvent.click(screen.getByRole('button', { name: /load games/i }))
-    fireEvent.click(await screen.findByRole('button', { name: /alice.*bob/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
     await screen.findByText(/no notable blunders/i)
 
     // View e5 (Black's move) — Best move should show what Black should
@@ -216,5 +220,22 @@ describe('App — Best move critiques the viewed move, not a reply to it', () =>
     await waitFor(() => {
       expect(lastChessboardProps.position).toBe(expectedFen)
     })
+  })
+})
+
+describe('App — favorites', () => {
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/favorites')])
+  })
+
+  it('toggling the favorite button in the game list persists across a re-render', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+
+    const favoriteButton = await screen.findByRole('button', { name: 'Add favorite' })
+    fireEvent.click(favoriteButton)
+
+    expect(await screen.findByRole('button', { name: 'Remove favorite' })).toBeTruthy()
   })
 })

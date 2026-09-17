@@ -18,7 +18,9 @@ import {
   referenceNodeForReveal,
 } from './lib/gameTree'
 import { tryMove, tryMoveSan } from './lib/chessMove'
-import { loadSavedGame, saveGame } from './lib/gamePersistence'
+import { loadSavedGame, saveGame, loadGameSummaries } from './lib/gamePersistence'
+import { getCountryFlag } from './lib/countryLookup'
+import { getFavoriteIds, setFavorite } from './lib/favorites'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
@@ -45,6 +47,9 @@ export default function App() {
   const [parseError, setParseError] = useState(false)
   const [highlightSquare, setHighlightSquare] = useState<string | null>(null)
   const [revealingBestMove, setRevealingBestMove] = useState(false)
+  const [gameSummaries, setGameSummaries] = useState<Record<string, GameSummary | null>>({})
+  const [countryFlags, setCountryFlags] = useState<Record<string, string | null>>({})
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set())
 
   const treeRef = useRef<GameTree | null>(null)
   useEffect(() => {
@@ -110,6 +115,45 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (games.length === 0) return
+    let cancelled = false
+
+    void loadGameSummaries(games.map((g) => g.url)).then((result) => {
+      if (!cancelled) setGameSummaries(result)
+    })
+
+    void getFavoriteIds().then((ids) => {
+      if (!cancelled) setFavoriteIds(ids)
+    })
+
+    const usernames = new Set<string>()
+    games.forEach((g) => {
+      usernames.add(g.white.username.toLowerCase())
+      usernames.add(g.black.username.toLowerCase())
+    })
+    usernames.forEach((u) => {
+      void getCountryFlag(u).then((flag) => {
+        if (!cancelled) setCountryFlags((prev) => ({ ...prev, [u]: flag }))
+      })
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [games])
+
+  async function toggleFavorite(gameId: string) {
+    const next = !favoriteIds.has(gameId)
+    await setFavorite(gameId, next)
+    setFavoriteIds((prev) => {
+      const copy = new Set(prev)
+      if (next) copy.add(gameId)
+      else copy.delete(gameId)
+      return copy
+    })
+  }
+
+  useEffect(() => {
     if (selectedIndex === null) return
     let cancelled = false
     const game = games[selectedIndex]
@@ -136,6 +180,7 @@ export default function App() {
         setTree(saved.tree)
         setCurrentNodeId(saved.tree.rootId)
         setSummary(saved.summary)
+        setGameSummaries((prev) => ({ ...prev, [game.url]: saved.summary }))
         return
       }
 
@@ -170,6 +215,7 @@ export default function App() {
         })
         setTree(analyzedTree)
         setSummary(s)
+        setGameSummaries((prev) => ({ ...prev, [game.url]: s }))
         void saveGame(game.url, { pgn: game.pgn, tree: analyzedTree, summary: s })
       } catch {
         if (!cancelled) setEngineUnavailable(true)
@@ -470,7 +516,16 @@ export default function App() {
         </p>
       )}
       {fetchState === 'loaded' && (
-        <GameList games={games} username={username} selectedIndex={selectedIndex} onSelect={selectGame} />
+        <GameList
+          games={games}
+          username={username}
+          selectedIndex={selectedIndex}
+          onSelect={selectGame}
+          summaries={gameSummaries}
+          countryFlags={countryFlags}
+          favoriteIds={favoriteIds}
+          onToggleFavorite={toggleFavorite}
+        />
       )}
     </div>
   )
