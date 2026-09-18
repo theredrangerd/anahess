@@ -32,7 +32,7 @@ function handleButtonClick() {
 
   chrome.storage.sync.get(['chesscomUsername'], (result) => {
     if (!result.chesscomUsername) {
-      chrome.runtime.openOptionsPage()
+      chrome.runtime.sendMessage('openOptions')
       return
     }
     const url = `${ANAHESS_URL}/?chesscomUser=${encodeURIComponent(result.chesscomUsername)}&gameId=${encodeURIComponent(gameId)}`

@@ -5,6 +5,7 @@
   "description": "Adds a one-click button to Chess.com game pages that opens that game in Anahess for analysis.",
   "permissions": ["storage"],
   "options_page": "options.html",
+  "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
       "matches": ["https://www.chess.com/game/live/*", "https://www.chess.com/game/daily/*"],
