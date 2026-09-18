@@ -131,6 +131,7 @@ export default function App() {
     window.history.replaceState({ selectedIndex: null }, '')
     setTree(null)
     setParseError(false)
+    setDeepLinkNotFound(false)
     try {
       const fetched = await fetchRecentGames(name)
       setGames(fetched)

@@ -287,4 +287,22 @@ describe('App — deep link from the Chess.com review extension', () => {
     expect(screen.getByLabelText(/chess.com username/i)).toBeTruthy()
     expect(fetchRecentGames).not.toHaveBeenCalled()
   })
+
+  it('clears the "not found" notice once a subsequent manual search runs', async () => {
+    setSearch('?chesscomUser=alice&gameId=999')
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://www.chess.com/game/live/111')])
+
+    render(<App />)
+
+    await screen.findByText(/couldn't find that game/i)
+
+    // A completely different manual search should clear the stale notice,
+    // not carry it over onto an unrelated game list.
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://www.chess.com/game/live/333')])
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'carol' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+
+    await screen.findByRole('button', { name: 'Review' })
+    expect(screen.queryByText(/couldn't find that game/i)).toBeNull()
+  })
 })
