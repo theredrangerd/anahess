@@ -30,6 +30,20 @@ during the initial batch analysis, only the moves after it, so the bar reads "no
 there even once the rest of the game is fully analyzed.
 - **Area:** engine analysis (`src/App.tsx`'s mainline `attachEval` loop, or `getMainlinePath`)
 
+#### 4. Accuracy figures in the game list are too muted and unlabeled
+Found in the game-list redesign's final review. The accuracy number (e.g. "94.3") renders in
+the same muted gray as secondary metadata, with no "%" suffix and no accessible label — a
+screen reader just announces the bare number with no context, and it's easy to miss visually
+even though it's one of the more useful figures on the card.
+- **Area:** visual design / accessibility (`src/App.css`'s `.game-card-accuracy`, `src/components/GameList.tsx`)
+
+#### 5. Country flag lookup caches a network failure the same as "no country on file"
+Found in the game-list redesign's final review. `getCountryFlag` caches `null` forever on any
+fetch failure, including a transient network error — not just a genuine 404/missing-country
+response. One offline page load permanently blanks the flag for every opponent seen that
+session, with no way to retry short of clearing IndexedDB.
+- **Area:** data layer (`src/lib/countryLookup.ts`)
+
 ---
 
 ## In Progress
