@@ -8,8 +8,7 @@
 // 2026-09-18-chesscom-review-extension-design.md for the verified DOM/URL
 // findings this is built on.
 
-// TODO after Task 3's deploy: replace with the real printed Vercel URL.
-const ANAHESS_URL = 'https://anahess.vercel.app'
+const ANAHESS_URL = 'https://chesscom-review-extension.vercel.app'
 
 const BUTTON_ID = 'anahess-review-button'
 
