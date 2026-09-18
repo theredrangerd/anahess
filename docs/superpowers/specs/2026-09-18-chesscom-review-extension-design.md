@@ -18,9 +18,10 @@ into this project.
 
 ## Goals
 
-- A "Review on Anahess" button appears on Chess.com in two places: the post-game screen
-  right after a game ends, and any page where a specific completed game is being viewed
-  (e.g. revisited later from game history/analysis).
+- A "Review on Anahess" button appears on any Chess.com finished-game page
+  (`/game/live/{id}` or `/game/daily/{id}`) — whether she's looking at it right after the
+  game ends or revisits it later from game history. (Verified these are the same underlying
+  page/URL pattern in both cases, not two separate ones to handle — see Components below.)
 - Clicking it opens Anahess in a new tab, already showing that exact game's analysis view —
   no manual search step.
 - Zero build step for the extension itself — a plain folder she can point Chrome's
@@ -45,12 +46,15 @@ into this project.
 Two new/changed pieces, plus a deploy step:
 
 ```
-[Chess.com game/post-game page]
+[Chess.com game page: /game/live/{id} or /game/daily/{id}]
         |
-        v  content script watches for a completed game, injects button
+        v  content script injects a fixed button into the persistent icon row
+        |  (Share/Add to Collection/Favorites/Flip Board — present regardless
+        |  of post-game modal state)
 [extension: content-script.js]
         |
-        v  reads game ID from page URL/DOM; reads stored username from chrome.storage
+        v  reads game ID from the URL path (not the DOM); reads stored
+        |  username from chrome.storage
         |  on click: opens new tab
         v
 https://<anahess>.vercel.app/?chesscomUser=<username>&gameId=<id>
@@ -76,19 +80,32 @@ https://<anahess>.vercel.app/?chesscomUser=<username>&gameId=<id>
 ## Components
 
 ### `extension/manifest.json`
-Manifest V3. Content script matches on `chess.com/game/*` and `chess.com/analysis/*` (exact
-match patterns to be confirmed against Chess.com's real URL structure during implementation —
-Chess.com's live-game, archived-game, and analysis views may use different URL shapes and
-each needs to be checked). An options page for the one-time username setting. No background
-service worker needed beyond what Manifest V3 requires for the options page to persist
-storage.
+Manifest V3. Content script matches on `chess.com/game/live/*` and `chess.com/game/daily/*` —
+**verified directly against the live site** (both a same-day game and a year-old one, both
+live and daily types): a finished game's URL is always `chess.com/game/{live|daily}/{gameId}`,
+with the ID as the literal path segment right after the type, regardless of any trailing
+`?username=...` query string. One match pattern covers both "just-finished" and
+"revisited-later" — they're the same page, not two different ones (see below). An options
+page for the one-time username setting. No background service worker needed beyond what
+Manifest V3 requires for the options page to persist storage.
 
 ### `extension/content-script.js`
-- Detects when a completed game is present on the page (post-game modal appearing, or page
-  load on a specific game's URL/analysis view).
-- Extracts the Chess.com game ID from the URL or page DOM.
-- Injects a "Review on Anahess" button near Chess.com's own "Game Review" button (post-game
-  screen) or in an equivalently visible spot (other game views).
+- Extracts the Chess.com game ID directly from `window.location.pathname` (the segment after
+  `/game/live/` or `/game/daily/`) — no DOM scraping needed for this part, since the ID is
+  always in the URL.
+- Injects a "Review on Anahess" button into the board's **persistent icon row**
+  (Share/Add to Collection/Favorites/Flip Board) — **confirmed present in both DOM states a
+  finished game can be in**: with Chess.com's own post-game recap modal open (shown by
+  default on landing on any finished game, old or new) and after it's dismissed. Deliberately
+  *not* anchored next to Chess.com's own "Game Review" button, because that button only
+  exists while their modal is open — dismissing it removes "Game Review" from the page
+  entirely (replaced by an unrelated "Self Analysis" link). Anchoring to a persistent element
+  instead means our button doesn't flicker in and out based on modal state.
+- Watches for re-injection (e.g. via `MutationObserver` on the icon row's container) since
+  this is a React SPA and Chess.com's own re-renders could otherwise wipe out a manually
+  inserted node — **not yet verified in practice**, this is a known risk class for content
+  scripts on React sites rather than something observed directly; needs confirming once the
+  script is actually built and clicked through.
 - On click: reads the stored username via `chrome.storage.sync.get`, builds
   `https://<anahess>.vercel.app/?chesscomUser=<username>&gameId=<id>`, opens it with
   `window.open` (new tab).
@@ -137,16 +154,23 @@ existing fetch fails the same way it would from a manual typo today.
   behavior) — following the existing testing patterns in `App.test.tsx`.
 - **Extension**: no automated test framework planned (a vanilla, dependency-free
   extension has no existing test harness in this repo to extend); verified manually against
-  live Chess.com pages — post-game screen and a revisited game page, both with a stored
-  username and with none set.
+  live Chess.com pages — both DOM states (modal open / modal dismissed) on a live game and a
+  daily game, both with a stored username and with none set.
 - **Deploy**: manual verification that a fresh page load and a direct link into the app both
   work post-deploy (confirms the SPA rewrite is correctly configured).
 
 ## Known limitations / open items for implementation
 
-- Chess.com's exact DOM structure/URL patterns for the post-game screen vs. revisited-game
-  view aren't confirmed yet — implementation will need to inspect the live site and may need
-  to adjust selectors/match patterns from what's assumed above.
+- **Verified directly** (2026-09-18, against the real `ExampleUser` Chess.com account, both
+  live and daily game types, both a same-day and a year-old game): the URL pattern for game
+  ID extraction, and that the persistent icon row survives both the post-game-modal-open and
+  modal-dismissed DOM states. These were the two riskiest assumptions and are no longer
+  guesses.
+- **Not yet verified**: whether the injected button survives Chess.com's own React
+  re-renders in practice (the `MutationObserver` re-injection approach is a standard pattern
+  for this, but untested here specifically) — first thing to confirm once there's a working
+  build to click through. Also untested: her account specifically, in case it renders a
+  different UI variant (A/B test, different subscription tier) than the one inspected here.
 - No Firefox support (Chrome-only per requirements).
 - No Web Store listing — every install is manual "Load unpacked," so an update means
   re-downloading the `extension/` folder and reloading it in `chrome://extensions`.
