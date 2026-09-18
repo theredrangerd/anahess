@@ -38,6 +38,26 @@ _(none yet)_
 
 ## Done
 
+### Game list redesigned to mirror Chess.com's richer game-history layout
+Each game is now a two-row card (White's row above Black's) instead of a single flat line: a
+shared time-control icon+label, per-seat flag/rating/color/outcome, an approximate accuracy
+figure (once that game has actually been analyzed — "—" otherwise, no eager/bulk analysis of
+the whole list), the move count, the date in natural language (e.g. "Aug 21, 2026"), an explicit
+Review button, and a persisted favorite toggle with a "Favorites only" filter. Country flags are
+fetched per player from Chess.com's profile API (not included in the game-list API itself) and
+cached forever in a new IndexedDB `countries` store; favorites live in a new `favorites` store.
+Accuracy uses a widely-used public approximation of Chess.com's own (undisclosed) algorithm,
+based on average centipawn loss — not an exact match. Styled with the app's existing
+cream/coral/serif tokens throughout, not Chess.com's own dark table look. (One CSS Grid
+auto-placement bug — the wide player-info column landing last instead of second — was caught
+during manual verification and fixed: `.game-card-players` needed an explicit `grid-column`/
+`grid-row` like its siblings, since Grid places row-definite items as a group before
+fully-automatic ones.)
+- Plan: `docs/superpowers/plans/2026-09-14-game-list-redesign.md`
+- **Area:** game list UI / data layer (`src/components/GameList.tsx`, `src/lib/timeControl.ts`,
+  `src/lib/accuracy.ts`, `src/lib/countryLookup.ts`, `src/lib/favorites.ts`, `src/lib/db.ts`,
+  `src/lib/gamePersistence.ts`, `src/lib/gameParser.ts`, `src/lib/gameResult.ts`, `src/App.tsx`)
+
 ### Eval bar color scheme didn't pop enough
 Kept it within the warm palette rather than going stark black/white, but pushed contrast up:
 the fill/track now use dedicated `--eval-bar-white`/`--eval-bar-black` tokens (crisp cream vs.
