@@ -144,13 +144,27 @@ export default function App() {
 
   async function toggleFavorite(gameId: string) {
     const next = !favoriteIds.has(gameId)
-    await setFavorite(gameId, next)
+
+    // Optimistic: flip local state immediately, then persist. On failure,
+    // revert so the UI doesn't lie about what's actually saved.
     setFavoriteIds((prev) => {
       const copy = new Set(prev)
       if (next) copy.add(gameId)
       else copy.delete(gameId)
       return copy
     })
+
+    try {
+      await setFavorite(gameId, next)
+    } catch (error) {
+      console.error('Failed to persist favorite toggle', error)
+      setFavoriteIds((prev) => {
+        const copy = new Set(prev)
+        if (next) copy.delete(gameId)
+        else copy.add(gameId)
+        return copy
+      })
+    }
   }
 
   useEffect(() => {

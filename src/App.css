@@ -468,4 +468,50 @@
   .board-wrapper {
     max-width: 100%;
   }
+
+  /* Below this width the desktop 6-column grid (with its non-wrapping
+     player-info row) forces horizontal page scroll. Drop to a single
+     column and let the card's pieces stack in document order instead —
+     timecontrol, players, move count, date, review, favorite — each
+     spanning the full card width. */
+  .game-card {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .game-card-timecontrol,
+  .game-card-players,
+  .game-card-moves,
+  .game-card-date,
+  .game-card-review,
+  .game-card-favorite {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .game-card-timecontrol {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.4rem;
+  }
+
+  .game-card-player {
+    flex-wrap: wrap;
+    row-gap: 0.2rem;
+  }
+
+  .game-card-player-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .game-card-moves,
+  .game-card-date {
+    text-align: left;
+  }
+
+  .game-card-review,
+  .game-card-favorite {
+    width: 100%;
+  }
 }

@@ -27,7 +27,7 @@ describe('gamePersistence', () => {
     await saveGame('https://chess.com/game/1', { pgn: '1. e4 *', tree, summary: null })
     const loaded = await loadSavedGame('https://chess.com/game/1')
     expect(loaded).toEqual({
-      schemaVersion: 1,
+      schemaVersion: 2,
       pgn: '1. e4 *',
       tree,
       summary: null,
@@ -40,6 +40,27 @@ describe('gamePersistence', () => {
       pgn: '1. e4 *',
       tree,
       summary: null,
+    })
+    expect(await loadSavedGame('https://chess.com/game/1')).toBeNull()
+  })
+
+  it('treats a pre-branch cached game (schema 1, no accuracy on its summary) as a cache miss rather than crashing', async () => {
+    // Regression test: schema 1 predates `accuracy` being a required field
+    // on GameSummary. A game saved under the old schema is missing it
+    // entirely — bumping SCHEMA_VERSION must make loadSavedGame treat this
+    // as unanalyzed (forcing re-analysis) instead of returning a summary
+    // that crashes GameList's `summary.accuracy.white` read.
+    await setItem(STORES.GAMES, 'https://chess.com/game/1', {
+      schemaVersion: 1,
+      pgn: '1. e4 *',
+      tree,
+      summary: {
+        blunders: 1,
+        mistakes: 0,
+        inaccuracies: 2,
+        summaryText: '1 blunder, 2 inaccuracies this game',
+        // no `accuracy` field — matches what schema-1 caches actually contain
+      },
     })
     expect(await loadSavedGame('https://chess.com/game/1')).toBeNull()
   })

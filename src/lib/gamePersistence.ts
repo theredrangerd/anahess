@@ -7,7 +7,7 @@
 import { getItem, setItem, STORES } from './db'
 import type { GameSummary, GameTree } from '../types'
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 
 export interface SavedGame {
   schemaVersion: number

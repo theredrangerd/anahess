@@ -20,6 +20,19 @@ function average(values: number[]): number {
   return values.reduce((sum, v) => sum + v, 0) / values.length
 }
 
+// A forced-mate score has no `cp` line from Stockfish (see stockfishEngine.ts),
+// so `evalCp` stays stale/zero while the real magnitude lives in `mate`.
+// Saturate it to a conventional +/-1000cp, sign matching `mate`'s sign
+// (both are White-perspective, per EvalResult's documented contract) —
+// same idea coachingEngine.ts's `missedMate` logic applies, just expressed
+// as a centipawn value here instead of a special-cased tag.
+const MATE_SATURATION_CP = 1000
+
+function effectiveEvalCp(evalResult: EvalResult): number {
+  if (evalResult.mate === undefined) return evalResult.evalCp
+  return evalResult.mate > 0 ? MATE_SATURATION_CP : -MATE_SATURATION_CP
+}
+
 /**
  * Each side's approximate accuracy across ALL of their moves in `moves`
  * (including the opening-book plies coachingEngine.ts tags 'book' for
@@ -32,8 +45,8 @@ export function computeAccuracy(moves: string[], evals: EvalResult[]): AccuracyR
   const blackLosses: number[] = []
 
   moves.forEach((_, ply) => {
-    const prevEvalCp = evals[ply - 1]?.evalCp ?? 0
-    const currentEvalCp = evals[ply].evalCp
+    const prevEvalCp = evals[ply - 1] ? effectiveEvalCp(evals[ply - 1]) : 0
+    const currentEvalCp = effectiveEvalCp(evals[ply])
     const whiteToMove = ply % 2 === 0
     const loss = Math.max(0, centipawnLoss(prevEvalCp, currentEvalCp, whiteToMove))
     ;(whiteToMove ? whiteLosses : blackLosses).push(loss)

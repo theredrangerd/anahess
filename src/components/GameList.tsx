@@ -1,5 +1,5 @@
 // src/components/GameList.tsx
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ChesscomGame, GameSummary } from '../types'
 import { outcomeForPlayer, OUTCOME_LABEL, formatGameDate } from '../lib/gameResult'
 import { formatTimeControl } from '../lib/timeControl'
@@ -64,6 +64,15 @@ export function GameList({
 }: GameListProps) {
   const [favoritesOnly, setFavoritesOnly] = useState(false)
 
+  // pgnMoveCount fully replays each game's PGN through chess.js's legality
+  // machinery — not actually cheap — so it's computed once per `games`
+  // change here rather than fresh on every render inside the list's .map().
+  const moveCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    games.forEach((game) => counts.set(game.url, pgnMoveCount(game.pgn)))
+    return counts
+  }, [games])
+
   if (games.length === 0) {
     return <p className="empty-state">No recent games found.</p>
   }
@@ -91,7 +100,7 @@ export function GameList({
             const tc = formatTimeControl(game.time_control)
             const summary = summaries[game.url] ?? null
             const favorited = favoriteIds.has(game.url)
-            const moveCount = pgnMoveCount(game.pgn)
+            const moveCount = moveCounts.get(game.url) ?? 0
 
             return (
               <li key={game.url} className="game-card">

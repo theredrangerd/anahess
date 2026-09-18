@@ -41,4 +41,38 @@ describe('computeAccuracy', () => {
     expect(white).toBeGreaterThan(90)
     expect(black).toBeLessThan(50)
   })
+
+  it("does not devastate the mating side's accuracy when Stockfish reports mate scores (no cp line)", () => {
+    // A White mating sequence: once mate is found, Stockfish stops sending
+    // `score cp` lines, so evalCp sits at a stale 0 for every remaining
+    // ply while the real signal is in `mate` (White-perspective, per
+    // EvalResult) — here counting down from mate-in-3 to mate delivered.
+    // Before the fix, computeAccuracy read only evalCp (always 0 here), so
+    // "loss" was tiny/zero and told you nothing useful; worse, in a real
+    // game the pre-mate cp (already large) into stale-0 mate plies reads
+    // as a huge swing AWAY from White. This asserts White's accuracy for
+    // a clean forced mate stays high, not devastated.
+    const moves = ['Qh5', 'g6', 'Qxg6']
+    const evals: EvalResult[] = [
+      { evalCp: 0, bestMove: 'Qh5', mate: 3 },
+      { evalCp: 0, bestMove: 'g6', mate: 2 },
+      { evalCp: 0, bestMove: 'Qxg6', mate: 1 },
+    ]
+    const { white } = computeAccuracy(moves, evals)
+    expect(white).toBeGreaterThan(90)
+  })
+
+  it('still penalizes a move that hands the opponent a forced mate', () => {
+    // White is comfortably ahead (+300) through ply 0-1, then blunders on
+    // ply 2 into a forced mate FOR BLACK (mate negative = Black mates).
+    // That must read as a severe loss for White, not a small one.
+    const moves = ['a', 'b', 'Qxf7']
+    const evals: EvalResult[] = [
+      { evalCp: 300, bestMove: 'a' },
+      { evalCp: 300, bestMove: 'b' },
+      { evalCp: 0, bestMove: 'Kd8', mate: -2 },
+    ]
+    const { white } = computeAccuracy(moves, evals)
+    expect(white).toBeLessThan(50)
+  })
 })
