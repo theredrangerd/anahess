@@ -12,37 +12,21 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Backlog / lower priority
 
-#### 1. Buttons need a visual pass
-All the buttons (move controls, best-move/hint, back, username form) should look nicer.
-Direction not yet nailed down — revisit with a proper design pass.
-- **Area:** visual design / buttons
-
-#### 2. No sound effects on moves
+#### 1. No sound effects on moves
 Add sound effects to moves (and probably captures/checks/checkmate too) for a better feel,
 Chess.com-style.
 - **Area:** board UI / feel
 
-#### 3. Eval bar shows no value for the game's starting position
-Minor, found while investigating a reported "engine analysis is broken" issue that turned out
-to be a local dev server not running (see Done, below) — not a real bug in this app. But along
-the way: the root node of the move tree (before White's first move) never gets an eval attached
-during the initial batch analysis, only the moves after it, so the bar reads "not yet analyzed"
-there even once the rest of the game is fully analyzed.
-- **Area:** engine analysis (`src/App.tsx`'s mainline `attachEval` loop, or `getMainlinePath`)
+### Ideas (not sized/scoped yet)
 
-#### 4. Accuracy figures in the game list are too muted and unlabeled
-Found in the game-list redesign's final review. The accuracy number (e.g. "94.3") renders in
-the same muted gray as secondary metadata, with no "%" suffix and no accessible label — a
-screen reader just announces the bare number with no context, and it's easy to miss visually
-even though it's one of the more useful figures on the card.
-- **Area:** visual design / accessibility (`src/App.css`'s `.game-card-accuracy`, `src/components/GameList.tsx`)
-
-#### 5. Country flag lookup caches a network failure the same as "no country on file"
-Found in the game-list redesign's final review. `getCountryFlag` caches `null` forever on any
-fetch failure, including a transient network error — not just a genuine 404/missing-country
-response. One offline page load permanently blanks the flag for every opponent seen that
-session, with no way to retry short of clearing IndexedDB.
-- **Area:** data layer (`src/lib/countryLookup.ts`)
+#### A browser extension that opens a just-played game straight from chess.com
+Idea for later: a browser extension the user could trigger right after finishing a game on
+chess.com, which opens this app and jumps straight into viewing/analyzing that game — no manual
+"search username, find the game in the list" step. Not scoped yet (how it identifies "the game
+just played," whether it's a content-script button injected into chess.com's own page, a
+right-click/toolbar action, how it hands the game off to this app — new tab with a URL param?
+- deliberately left open until picked up.
+- **Area:** new feature / browser extension
 
 ---
 
@@ -51,6 +35,41 @@ session, with no way to retry short of clearing IndexedDB.
 _(none yet)_
 
 ## Done
+
+### Eval bar now shows a value for the game's starting position
+`fenAtPly` (and so `analyzeGame`'s batch results) only ever covered post-move positions, so the
+root node — before White's first move — never got an eval during the initial batch analysis. One
+extra on-demand `evaluateFen(STARTING_FEN, depth)` call after the batch finishes fills it in and
+attaches it to the root, same as every other node.
+- **Area:** engine analysis (`src/App.tsx`)
+
+### Accuracy figures in the game list are now labeled and stand out
+Added a "%" suffix and an `aria-label` ("Accuracy: 94.3%" / "Accuracy: not yet analyzed") so a
+screen reader announces the figure with context instead of a bare number. Visually, an analyzed
+accuracy now renders bold in the app's accent color instead of blending into the same muted gray
+as secondary metadata; the unanalyzed "—" placeholder keeps the old quiet muted styling, since
+that state isn't a figure worth calling out.
+- **Area:** visual design / accessibility (`src/App.css`, `src/components/GameList.tsx`)
+
+### Country flag lookup no longer caches a network failure as "no country on file"
+`getCountryFlag` now only caches a `null` result for a genuine miss — a 404 (no such profile) or
+a successful response with no country field — not a thrown fetch error or another non-ok status
+(5xx, rate limiting). Those are left uncached so a later page load retries instead of the flag
+staying permanently blank for the rest of the session. Covered by two new regression tests
+(network failure and non-404 error status both retry on a later call).
+- **Area:** data layer (`src/lib/countryLookup.ts`)
+
+### Best-move/Hint buttons cleaned up to match the app's aesthetic
+Was part of the broader "buttons need a visual pass" item; the rest of the buttons (move
+controls, back, username form) are considered fine as-is, so this narrowed to just these two.
+They previously borrowed the coaching-tag palette (green border/fill for Best move, mustard for
+Hint) and a colorful 💡 emoji, which stood out from the rest of the app's quiet cream/coral look.
+Best move is now the primary action — a solid `--color-accent` fill, matching the app's one
+accent color — and Hint is secondary, using the same quiet outline style as the back/move-control
+buttons (lights up to the accent on hover). The lightbulb emoji was swapped for a plain hollow
+☆ paired with the filled ★ on Best move, so both icons inherit the button's text color instead of
+injecting their own.
+- **Area:** visual design / buttons (`src/App.css`, `src/App.tsx`)
 
 ### Game list redesigned to mirror Chess.com's richer game-history layout
 Each game is now a two-row card (White's row above Black's) instead of a single flat line: a

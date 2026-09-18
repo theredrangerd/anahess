@@ -42,7 +42,12 @@ function PlayerRow({
       {flag && <span>{flag}</span>}
       <span className="game-card-player-name">{ratingLabel(username, rating)}</span>
       {outcome && <span className={`outcome-badge outcome-${outcome}`}>{OUTCOME_LABEL[outcome]}</span>}
-      <span className="game-card-accuracy">{accuracy !== undefined ? accuracy : '—'}</span>
+      <span
+        className={`game-card-accuracy${accuracy !== undefined ? '' : ' game-card-accuracy-empty'}`}
+        aria-label={accuracy !== undefined ? `Accuracy: ${accuracy}%` : 'Accuracy: not yet analyzed'}
+      >
+        {accuracy !== undefined ? `${accuracy}%` : '—'}
+      </span>
     </div>
   )
 }

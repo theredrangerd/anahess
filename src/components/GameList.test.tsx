@@ -68,8 +68,8 @@ describe('GameList', () => {
       accuracy: { white: 94.3, black: 87.1 },
     }
     render(<GameList {...baseProps({ summaries: { 'https://chess.com/game/1': summary } })} />)
-    expect(screen.getByText('94.3')).toBeTruthy()
-    expect(screen.getByText('87.1')).toBeTruthy()
+    expect(screen.getByText('94.3%')).toBeTruthy()
+    expect(screen.getByText('87.1%')).toBeTruthy()
   })
 
   it('shows "—" for accuracy when the game has not been analyzed', () => {

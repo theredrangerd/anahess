@@ -15,25 +15,40 @@ export function countryCodeToFlag(code: string): string {
 
 /**
  * The flag emoji for `username`'s country, or null if it's unknown,
- * private, or the lookup failed. A `null` result is cached too, so a
- * player with no country on file isn't re-fetched on every load.
+ * private, or the lookup failed. A `null` result is cached too, but only
+ * when it's a genuine "no country on file" (the profile responded, just
+ * without a country) or a definitive 404 (no such profile) — not a
+ * transient network error or server hiccup, which would otherwise
+ * permanently blank the flag for every opponent seen during one flaky
+ * page load, with no way to retry short of clearing IndexedDB.
  */
 export async function getCountryFlag(username: string): Promise<string | null> {
   const cacheKey = username.toLowerCase()
   const cached = await getItem<string | null>(STORES.COUNTRIES, cacheKey)
   if (cached !== undefined) return cached ? countryCodeToFlag(cached) : null
 
-  let code: string | null = null
+  let response: Response
   try {
-    const response = await fetch(`${PROFILE_BASE_URL}/${encodeURIComponent(username)}`)
-    if (response.ok) {
-      const data = (await response.json()) as { country?: string }
-      code = data.country?.split('/').pop() ?? null
-    }
+    response = await fetch(`${PROFILE_BASE_URL}/${encodeURIComponent(username)}`)
   } catch {
-    code = null
+    // Network error — leave uncached so it's retried on a future load.
+    return null
   }
 
-  await setItem(STORES.COUNTRIES, cacheKey, code)
-  return code ? countryCodeToFlag(code) : null
+  if (response.ok) {
+    const data = (await response.json()) as { country?: string }
+    const code = data.country?.split('/').pop() ?? null
+    await setItem(STORES.COUNTRIES, cacheKey, code)
+    return code ? countryCodeToFlag(code) : null
+  }
+
+  if (response.status === 404) {
+    // No such profile — a genuine, stable miss worth caching.
+    await setItem(STORES.COUNTRIES, cacheKey, null)
+    return null
+  }
+
+  // Other non-ok status (5xx, rate limiting, etc.) is likely transient —
+  // leave uncached so it's retried on a future load.
+  return null
 }

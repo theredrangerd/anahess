@@ -125,6 +125,8 @@
   cursor: pointer;
   border-radius: var(--radius-sm);
   padding: 0.4rem 0.7rem;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .reveal-button:disabled {
@@ -132,26 +134,29 @@
   cursor: default;
 }
 
+/* Best move is the primary action (a definitive answer), so it takes the
+   app's solid accent fill; Hint is secondary (a nudge, not the answer) and
+   stays in the same quiet outline style as the move-controls/back buttons. */
 .best-move-button {
-  border: 1px solid var(--color-tag-good);
-  background: var(--color-accent-soft);
-  color: var(--color-tag-good);
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
 }
 
 .best-move-button:hover:not(:disabled) {
-  background: var(--color-tag-good);
-  color: var(--color-accent-contrast);
+  background: var(--color-accent-text);
+  border-color: var(--color-accent-text);
 }
 
 .hint-button {
-  border: 1px solid var(--color-hint);
-  background: var(--color-hint-soft);
-  color: var(--color-hint);
+  border-color: var(--color-border);
+  background: var(--color-bg-elevated);
+  color: var(--color-text);
 }
 
 .hint-button:hover:not(:disabled) {
-  background: var(--color-hint);
-  color: var(--color-accent-contrast);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .side-panels {
@@ -261,6 +266,13 @@
 
 .game-card-accuracy {
   margin-left: auto;
+  font-weight: 700;
+  color: var(--color-accent-text);
+}
+
+/* No analysis yet ("—") isn't a figure worth calling out, so it keeps the
+   quieter muted treatment the whole thing used to have. */
+.game-card-accuracy-empty {
   font-weight: 600;
   color: var(--color-text-muted);
 }

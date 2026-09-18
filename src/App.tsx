@@ -227,6 +227,13 @@ export default function App() {
             explanation: coachedMoves[i].explanation,
           })
         })
+        // The batch above only covers the played moves (`fenAtPly` is
+        // post-move positions), so the root — the starting position, before
+        // White's first move — never got an eval and the bar there always
+        // read "not yet analyzed". One extra on-demand eval fills it in.
+        const rootEval = await engine.evaluateFen(STARTING_FEN, depth)
+        if (cancelled) return
+        analyzedTree = attachEval(analyzedTree, initialTree.rootId, rootEval)
         setTree(analyzedTree)
         setSummary(s)
         setGameSummaries((prev) => ({ ...prev, [game.url]: s }))
@@ -497,7 +504,7 @@ export default function App() {
                     disabled={revealingBestMove}
                     aria-label="Hint"
                   >
-                    💡 Hint
+                    ☆ Hint
                   </button>
                 </div>
               </div>

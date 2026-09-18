@@ -82,4 +82,32 @@ describe('getCountryFlag', () => {
 
     expect(await getCountryFlag('nobody')).toBeNull()
   })
+
+  it('does not cache a network failure, so a later call retries', async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down')) as unknown as typeof fetch
+    await getCountryFlag('someone')
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ country: 'https://api.chess.com/pub/country/SG' }),
+    }) as unknown as typeof fetch
+    const flag = await getCountryFlag('someone')
+
+    expect(flag).toBe('🇸🇬')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not cache a non-404 error status (e.g. a 500 or rate limit), so a later call retries', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 }) as unknown as typeof fetch
+    await getCountryFlag('someone-else')
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ country: 'https://api.chess.com/pub/country/SG' }),
+    }) as unknown as typeof fetch
+    const flag = await getCountryFlag('someone-else')
+
+    expect(flag).toBe('🇸🇬')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
 })
