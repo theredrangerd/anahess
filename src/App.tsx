@@ -21,6 +21,7 @@ import { tryMove, tryMoveSan } from './lib/chessMove'
 import { loadSavedGame, saveGame, loadGameSummaries } from './lib/gamePersistence'
 import { getCountryFlag } from './lib/countryLookup'
 import { getFavoriteIds, setFavorite } from './lib/favorites'
+import { parseDeepLinkParams, findGameById } from './lib/deepLink'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
@@ -50,6 +51,8 @@ export default function App() {
   const [gameSummaries, setGameSummaries] = useState<Record<string, GameSummary | null>>({})
   const [countryFlags, setCountryFlags] = useState<Record<string, string | null>>({})
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set())
+  const [deepLinkGameId, setDeepLinkGameId] = useState<string | null>(null)
+  const [deepLinkNotFound, setDeepLinkNotFound] = useState(false)
 
   const treeRef = useRef<GameTree | null>(null)
   useEffect(() => {
@@ -65,6 +68,29 @@ export default function App() {
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => {})
   }, [])
+
+  // Handoff from the "Review on Anahess" Chrome extension: it opens this
+  // app with ?chesscomUser=&gameId= in the URL. If present, skip the manual
+  // search step and jump straight to that game — see deepLink.ts and
+  // docs/superpowers/specs/2026-09-18-chesscom-review-extension-design.md.
+  useEffect(() => {
+    const params = parseDeepLinkParams(window.location.search)
+    if (!params) return
+    setDeepLinkGameId(params.gameId)
+    void handleUsernameSubmit(params.chesscomUser)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!deepLinkGameId || fetchState !== 'loaded') return
+    const index = games.findIndex((g) => g === findGameById(games, deepLinkGameId))
+    if (index === -1) {
+      setDeepLinkNotFound(true)
+    } else {
+      selectGame(index)
+    }
+    setDeepLinkGameId(null)
+  }, [deepLinkGameId, fetchState, games])
 
   // Selecting a game pushes a history entry so the browser's own Back/Forward
   // buttons navigate between the game list and the game view, in addition to
@@ -536,6 +562,10 @@ export default function App() {
           <button onClick={() => handleUsernameSubmit(username)}>Try again</button>
         </p>
       )}
+      {deepLinkNotFound && (
+        <p className="error">Couldn't find that game in your recent games — showing your full list instead.</p>
+      )}
+
       {fetchState === 'loaded' && (
         <GameList
           games={games}
