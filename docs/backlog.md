@@ -17,6 +17,17 @@ Add sound effects to moves (and probably captures/checks/checkmate too) for a be
 Chess.com-style.
 - **Area:** board UI / feel
 
+#### 2. Some game endings are unclear — the termination reason doesn't always make sense
+Reported directly: a few games ended and it wasn't obvious why, even with the termination line
+shown under the board (`describeTermination` in `src/lib/gameResult.ts`). Likely cause: `label()`
+falls back to the raw Chess.com result code verbatim whenever it isn't one of the handful of
+codes in `REASON_LABELS` (that `resigned`/`timeout`/`checkmated`/etc. list isn't exhaustive —
+Chess.com has other result codes, e.g. rules-infraction/move-limit outcomes, that aren't mapped),
+so the reader would see a cryptic code or "Game result unknown" instead of a real sentence. Needs
+someone to actually pull the raw `result` values off the affected games and cross-reference them
+against Chess.com's full list of result codes to fill in the gaps.
+- **Area:** game view / data layer (`src/lib/gameResult.ts`'s `REASON_LABELS`/`describeTermination`)
+
 ### Ideas (not sized/scoped yet)
 
 #### A browser extension that opens a just-played game straight from chess.com
