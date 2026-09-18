@@ -105,8 +105,9 @@ export function GameList({
             return (
               <li key={game.url} className="game-card">
                 <div className="game-card-timecontrol">
-                  <span aria-hidden="true">{tc.icon}</span>
-                  <span>{tc.label}</span>
+                  <span className="game-card-timecontrol-pill" title={tc.label}>
+                    <span aria-hidden="true">{tc.icon}</span> {tc.shortLabel}
+                  </span>
                 </div>
 
                 <div className="game-card-players">
@@ -128,7 +129,10 @@ export function GameList({
                   />
                 </div>
 
-                <div className="game-card-moves">{moveCount}</div>
+                <div className="game-card-moves">
+                  <span className="game-card-moves-count">{moveCount}</span>
+                  <span className="game-card-moves-label">moves</span>
+                </div>
                 <div className="game-card-date">{formatGameDate(game.end_time)}</div>
 
                 <button className="game-card-review" onClick={() => onSelect(index)}>

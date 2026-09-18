@@ -48,9 +48,9 @@ describe('GameList', () => {
     expect(screen.getByText(/^alice$/)).toBeTruthy()
   })
 
-  it('shows the time control label and the natural-language date', () => {
+  it('shows the time control shorthand and the natural-language date', () => {
     render(<GameList {...baseProps()} />)
-    expect(screen.getByText('10 min')).toBeTruthy()
+    expect(screen.getByText(/10 \| 0/)).toBeTruthy()
     expect(screen.getByText('Aug 21, 2026')).toBeTruthy()
   })
 

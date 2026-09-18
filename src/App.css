@@ -213,11 +213,21 @@
 .game-card-timecontrol {
   grid-row: 1 / span 2;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 0.1rem;
-  color: var(--color-text-muted);
+  justify-content: center;
+}
+
+.game-card-timecontrol-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
   font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 0.25rem 0.4rem;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
 }
 
 .game-card-players {
@@ -257,8 +267,20 @@
 
 .game-card-moves {
   grid-row: 1 / span 2;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
   color: var(--color-text-muted);
+}
+
+.game-card-moves-count {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.game-card-moves-label {
+  font-size: 0.7rem;
 }
 
 .game-card-date {
@@ -490,9 +512,7 @@
   }
 
   .game-card-timecontrol {
-    flex-direction: row;
     justify-content: flex-start;
-    gap: 0.4rem;
   }
 
   .game-card-player {
@@ -505,7 +525,12 @@
     overflow-wrap: anywhere;
   }
 
-  .game-card-moves,
+  .game-card-moves {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.3rem;
+  }
+
   .game-card-date {
     text-align: left;
   }
