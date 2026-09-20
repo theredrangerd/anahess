@@ -6,6 +6,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: ['./src/test/setupIndexedDb.ts'],
+    setupFiles: ['./src/test/setupIndexedDb.ts', './src/test/setupAudio.ts'],
   },
 })

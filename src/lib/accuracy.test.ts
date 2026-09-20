@@ -16,12 +16,29 @@ describe('computeAccuracy', () => {
     expect(black).toBeCloseTo(100, 0)
   })
 
-  it('gives low accuracy to a side that repeatedly blunders', () => {
-    // ply 0, 2, 4 are White; the eval crashes after each of White's moves.
+  it('gives low accuracy to a side that blunders away a winning chance', () => {
+    // One severe blunder from a dead-equal position: converted through the
+    // real formula's win%-probability step, a swing this large (eval 0 ->
+    // -900) costs the mover most of their win probability, so accuracy
+    // should crash hard.
+    const moves = ['Qxh7??']
+    const evals = evalSeq([-900])
+    const { white } = computeAccuracy(moves, evals)
+    expect(white).toBeLessThan(20)
+  })
+
+  it("doesn't compound accuracy loss further once a side is already thoroughly lost", () => {
+    // ply 0, 2, 4 are White, each one worse than the last (-500, -1000,
+    // -1500) — but per the real win%-probability-based formula, a position
+    // that's already nearly lost has little win% left to give up, so
+    // further "blunders" barely move the needle further. This matches real
+    // Chess.com/Lichess accuracy behavior: one bad blunder tanks accuracy,
+    // it doesn't keep crashing toward 0 just because the game stays lost.
     const moves = ['e4', 'e5', 'Qh5', 'Nc6', 'Qxf7', 'Kd8']
     const evals = evalSeq([-500, -500, -1000, -1000, -1500, -1500])
     const { white } = computeAccuracy(moves, evals)
-    expect(white).toBeLessThan(20)
+    expect(white).toBeGreaterThan(20)
+    expect(white).toBeLessThan(60)
   })
 
   it('clamps accuracy at 100 even when a side gains rather than loses', () => {

@@ -10,24 +10,6 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ## Open
 
-### Backlog / lower priority
-
-#### 1. No sound effects on moves
-Add sound effects to moves (and probably captures/checks/checkmate too) for a better feel,
-Chess.com-style.
-- **Area:** board UI / feel
-
-#### 2. Some game endings are unclear — the termination reason doesn't always make sense
-Reported directly: a few games ended and it wasn't obvious why, even with the termination line
-shown under the board (`describeTermination` in `src/lib/gameResult.ts`). Likely cause: `label()`
-falls back to the raw Chess.com result code verbatim whenever it isn't one of the handful of
-codes in `REASON_LABELS` (that `resigned`/`timeout`/`checkmated`/etc. list isn't exhaustive —
-Chess.com has other result codes, e.g. rules-infraction/move-limit outcomes, that aren't mapped),
-so the reader would see a cryptic code or "Game result unknown" instead of a real sentence. Needs
-someone to actually pull the raw `result` values off the affected games and cross-reference them
-against Chess.com's full list of result codes to fill in the gaps.
-- **Area:** game view / data layer (`src/lib/gameResult.ts`'s `REASON_LABELS`/`describeTermination`)
-
 ### Ideas (not sized/scoped yet)
 
 #### A browser extension that opens a just-played game straight from chess.com
@@ -39,6 +21,32 @@ right-click/toolbar action, how it hands the game off to this app — new tab wi
 - deliberately left open until picked up.
 - **Area:** new feature / browser extension
 
+#### Lichess support alongside Chess.com (type in a Lichess username too)
+Idea for later: let the search accept a Lichess username and fetch/analyze that player's games
+the same way, instead of only Chess.com. Scoped out at a high level already — looked doable
+without touching the engine/board/analysis pipeline, since everything past game-fetching works
+off parsed PGN, not the platform:
+- New `lichessApi.ts` fetcher hitting Lichess's public game-export endpoint
+  (`GET https://lichess.org/api/games/user/{username}`, no auth needed), mirroring
+  `src/lib/chesscomApi.ts`.
+- Either rename the `ChesscomGame` type to a neutral shared `Game` type, or add an adapter that
+  maps a Lichess API response into that same shape, since `ChesscomGame` is imported directly by
+  `GameList.tsx`, `App.tsx`, and `gameResult.ts`.
+- `src/lib/gameResult.ts`'s `outcomeForPlayer`/`describeTermination` are keyed off Chess.com's
+  per-player result codes (`"checkmated"`, `"resigned"`, `"timeout"`, `"abandoned"`,
+  `"repetition"`, etc.); Lichess instead gives a `status` field (`"mate"`, `"resign"`,
+  `"outoftime"`, `"draw"`, ...) plus a separate winner field, so this needs a Lichess branch or a
+  normalization step in the adapter.
+- `src/lib/timeControl.ts` parses Chess.com's `"600+5"`-style string; Lichess gives structured
+  `clock: {initial, increment}` plus a `speed` field instead, needing either a second parser or
+  normalization at fetch time.
+- `UsernameForm.tsx` needs a source toggle (Chess.com/Lichess); `App.tsx` picks which fetch
+  function to call based on it.
+- No changes expected to the engine, board, eval bar, or accuracy code — they only ever see PGN.
+- deliberately left open until picked up.
+- **Area:** new feature / data layer (`src/lib/chesscomApi.ts`, `src/lib/gameResult.ts`,
+  `src/lib/timeControl.ts`, `src/components/UsernameForm.tsx`, `src/App.tsx`, `src/types.ts`)
+
 ---
 
 ## In Progress
@@ -46,6 +54,52 @@ right-click/toolbar action, how it hands the game off to this app — new tab wi
 _(none yet)_
 
 ## Done
+
+### No sound effects on moves
+Added Chess.com-style move sounds (their own default-theme MP3s, used with permission granted
+directly to the user — see `public/sounds/`), covering move/capture/castle/check/promotion, plus
+a checkmate combo (check sound + game-end sound together). A pure `soundAssetsForSan` classifier
+(`src/lib/moveSound.ts`) reads the SAN chess.js already produces (`x`/`+`/`#`/`O-O`/`=`) to pick
+the sound, with checkmate/check taking priority over capture/castle/promotion when a move is more
+than one of those at once. Distinguishes move-self vs. move-opponent (chess.com's own distinction)
+by ply parity against the searched player's color, even though this app only ever replays past
+games rather than facing a live opponent. Plays everywhere the current move/ply changes — dragging
+a piece, the best-move/hint reveal buttons, arrow-key navigation, and the ⏮◀▶⏭/Play move controls —
+not just on newly-played moves, since replaying an analyzed game is the primary way this app gets
+used. A 🔊/🔇 toggle next to the Best-move/Hint buttons mutes/unmutes, persisted to localStorage.
+Considered generating the sounds programmatically (synthesized wood-knock samples) to sidestep
+licensing entirely, and separately checked two "grab something free online" options — Lichess's
+own sound set (not in their repo's permissive-license exceptions list, so it'd carry AGPL baggage)
+and Kenney.nl's CC0 packs (clean license, but a JS-driven zip download, not scriptable, and not
+chess-specific) — before the user supplied Chess.com's own asset URLs with permission to use them.
+- **Area:** board UI / feel (`src/lib/moveSound.ts`, `src/lib/soundPlayer.ts`, `src/App.tsx`,
+  `public/sounds/`)
+
+### Accuracy formula skipped a step, so it saturated to 0 too easily
+The formula in `src/lib/accuracy.ts` (a public approximation of Chess.com's undisclosed
+algorithm, [documented by Lichess](https://lichess.org/page/accuracy) after they calibrated it
+to match Chess.com's numbers) is actually two steps: centipawn eval -> White's win probability
+(sigmoid), THEN the *drop* in win probability a move caused -> accuracy (exponential decay). The
+prior version skipped the win% conversion and fed raw centipawn loss straight into the decay,
+which saturated to 0 far too easily since cp swings routinely run into the hundreds/thousands
+while the decay expects a bounded 0-100 win-percentage-point drop. Added the missing
+`centipawnToWinPercent` sigmoid step; accuracy now behaves like the real thing — one severe
+blunder tanks it hard, but a side that's already thoroughly lost doesn't keep crashing toward 0
+just because subsequent moves are also bad (little win% left to lose).
+- **Area:** game list / data layer (`src/lib/accuracy.ts`)
+
+### Some game endings are unclear — the termination reason doesn't always make sense
+Turned out the original hypothesis (that `REASON_LABELS` was missing Chess.com result codes)
+didn't hold up: cross-referencing Chess.com's full documented list of per-game `result` codes
+(15 total, including variant-only ones like `kingofthehill`/`threecheck`/`bughousepartnerlose`)
+showed `REASON_LABELS` already covers every code that actually appears on the per-game archive
+endpoint this app uses. Followed up directly and the real ask was narrower: the termination text
+alone doesn't make a checkmate ending visually obvious. Added a `checkmatedKingSquare` helper
+(`src/lib/evalBar.ts`, next to the existing checkmate-detection logic used by the eval bar) that
+reads the current FEN directly via chess.js rather than trusting the result-code text, and
+highlights the mated king in a distinct red square on the board — works for the actual game
+ending and for any variation line played out to a mate, not just the mainline.
+- **Area:** game view / board UI (`src/lib/evalBar.ts`, `src/components/Board.tsx`, `src/App.tsx`)
 
 ### Eval bar now shows a value for the game's starting position
 `fenAtPly` (and so `analyzeGame`'s batch results) only ever covered post-move positions, so the

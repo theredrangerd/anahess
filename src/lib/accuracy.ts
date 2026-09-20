@@ -7,11 +7,28 @@ export interface AccuracyResult {
 }
 
 // Public, widely-used approximation of Chess.com's own (proprietary,
-// undisclosed) accuracy algorithm, based on average centipawn loss (ACPL).
-// NOT an exact match to Chess.com's real number — good enough as a rough
-// per-player quality signal in the game list.
-function accuracyFromAcpl(acpl: number): number {
-  const raw = 103.1668 * Math.exp(-0.04354 * acpl) - 3.1669
+// undisclosed) accuracy algorithm — this is Lichess's published formula
+// (https://lichess.org/page/accuracy), which Lichess itself calibrated to
+// approximate Chess.com's numbers. NOT an exact match to Chess.com's real
+// figure — good enough as a rough per-player quality signal in the game list.
+//
+// It's a two-step conversion, not a direct function of centipawn loss:
+// centipawn eval -> White's win probability (sigmoid), THEN the *drop* in
+// win probability the mover's move caused -> accuracy (exponential decay).
+// Skipping the win% step and feeding raw centipawn loss into the decay
+// directly (as an earlier version of this file did) saturates to 0 far too
+// easily, since cp swings routinely run into the hundreds/thousands while
+// this decay expects a bounded 0-100 win-percentage-point drop.
+
+// Centipawn eval (White-perspective) -> White's win percentage (0-100).
+// Same sigmoid Lichess uses to calibrate against real game outcomes.
+function centipawnToWinPercent(cp: number): number {
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1)
+}
+
+// Win-percentage-point drop -> accuracy for that move.
+function accuracyFromWinPercentLoss(winPercentLoss: number): number {
+  const raw = 103.1668 * Math.exp(-0.04354 * winPercentLoss) - 3.1669
   return Math.max(0, Math.min(100, raw))
 }
 
@@ -47,13 +64,18 @@ export function computeAccuracy(moves: string[], evals: EvalResult[]): AccuracyR
   moves.forEach((_, ply) => {
     const prevEvalCp = evals[ply - 1] ? effectiveEvalCp(evals[ply - 1]) : 0
     const currentEvalCp = effectiveEvalCp(evals[ply])
+    // centipawnLoss just computes a signed swing between two White-relative
+    // values from the mover's perspective — reusing it here on win%
+    // (rather than raw cp) values is the same math, just applied post-sigmoid.
+    const prevWinPercent = centipawnToWinPercent(prevEvalCp)
+    const currentWinPercent = centipawnToWinPercent(currentEvalCp)
     const whiteToMove = ply % 2 === 0
-    const loss = Math.max(0, centipawnLoss(prevEvalCp, currentEvalCp, whiteToMove))
+    const loss = Math.max(0, centipawnLoss(prevWinPercent, currentWinPercent, whiteToMove))
     ;(whiteToMove ? whiteLosses : blackLosses).push(loss)
   })
 
   return {
-    white: Math.round(accuracyFromAcpl(average(whiteLosses)) * 10) / 10,
-    black: Math.round(accuracyFromAcpl(average(blackLosses)) * 10) / 10,
+    white: Math.round(accuracyFromWinPercentLoss(average(whiteLosses)) * 10) / 10,
+    black: Math.round(accuracyFromWinPercentLoss(average(blackLosses)) * 10) / 10,
   }
 }
