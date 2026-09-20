@@ -8,7 +8,7 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://www.chess.com/game/live/*", "https://www.chess.com/game/daily/*"],
+      "matches": ["https://www.chess.com/*"],
       "js": ["content-script.js"],
       "css": ["content-script.css"],
       "run_at": "document_idle"

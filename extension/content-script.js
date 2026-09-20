@@ -7,13 +7,28 @@
 // page entirely. See docs/superpowers/specs/
 // 2026-09-18-chesscom-review-extension-design.md for the verified DOM/URL
 // findings this is built on.
+//
+// manifest.json matches all of chess.com, not just /game/live|daily/*,
+// so the script (and its MutationObserver) is already present and
+// watching from before a live game ends, in case DOM/URL changes at
+// that moment turn out not to be a full page navigation. extractGameId()
+// below is what actually gates the button to real finished-game pages.
+//
+// Verified live (2026-09-20): right when a live game ends, the tab's URL
+// is just /game/{id} — no /live/ or /daily/ segment at all. That segment
+// only shows up on a *different* route reached separately (e.g. clicking
+// a row in Game History navigates fresh to /game/live/{id}?username=...).
+// The original /game/(?:live|daily)/(\d+)/ regex required that segment,
+// so it silently returned null right after finishing a game — matching
+// the reported bug exactly. Made the segment optional so both forms
+// resolve to the same game ID.
 
-const ANAHESS_URL = 'https://chesscom-review-extension.vercel.app'
+const ANAHESS_URL = 'https://anahess.vercel.app'
 
 const BUTTON_ID = 'anahess-review-button'
 
 function extractGameId(pathname) {
-  const match = pathname.match(/\/game\/(?:live|daily)\/(\d+)/)
+  const match = pathname.match(/\/game\/(?:(?:live|daily)\/)?(\d+)/)
   return match ? match[1] : null
 }
 

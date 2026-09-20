@@ -55,6 +55,23 @@ _(none yet)_
 
 ## Done
 
+### "Review on Anahess" button didn't appear right after finishing a game, only on revisit
+Reproduced live by playing a real game through to completion (via browser automation) rather
+than guessing. Root cause: right when a live game ends, the tab's URL is just `/game/{id}` — no
+`/live/` or `/daily/` segment. That segment only appears via a separate route reached later (e.g.
+clicking a row in Game History navigates fresh to `/game/live/{id}?username=...`).
+`extractGameId()`'s regex required the segment, so it silently returned `null` immediately after
+a game finished — a gap in the original design spec's URL research, which had only verified
+already-archived games reached via history, not the live-play-to-finish transition itself. Made
+the `live|daily` segment optional in the regex so both URL forms resolve to the same game ID.
+Also broadened `manifest.json`'s content-script match to all of chess.com (was
+`/game/live/*`/`/game/daily/*` only) as insurance against any other in-place-navigation edge
+case, since the script's own `extractGameId()` gate already keeps the button off non-game pages.
+Separately, also renamed the Vercel project (`chesscom-review-extension` → `anahess`, now served
+from `anahess.vercel.app`) and updated the extension's hardcoded `ANAHESS_URL` to match, for
+naming consistency with the rest of the project.
+- **Area:** browser extension (`extension/manifest.json`, `extension/content-script.js`)
+
 ### No sound effects on moves
 Added Chess.com-style move sounds (their own default-theme MP3s, used with permission granted
 directly to the user — see `public/sounds/`), covering move/capture/castle/check/promotion, plus
