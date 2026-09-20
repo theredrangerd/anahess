@@ -22,7 +22,16 @@ function findIconRow() {
   // confirmed present regardless of the post-game modal's open/dismissed
   // state (see spec). Its accessible name is stable even if Chess.com
   // restyles the row's classes.
-  const flipBoardButton = document.querySelector('[aria-label="Flip Board"]')
+  //
+  // Chess.com actually has TWO elements with aria-label="Flip Board" on
+  // this page: a cramped top-right board-controls cluster (Settings/Voice
+  // Move/Focus/Theatre/Flip/Emoji — the one with the expanding Settings
+  // gear that shoves its siblings around) and the roomy bottom icon row
+  // (Share/Add to Collection/.../Flip Board) this was actually meant to
+  // anchor to. A bare `[aria-label="Flip Board"]` query matches the first
+  // one in DOM order — the wrong, cramped one — so this scopes the query
+  // to the bottom row's container class instead.
+  const flipBoardButton = document.querySelector('.game-icons-container-component [aria-label="Flip Board"]')
   return flipBoardButton ? flipBoardButton.parentElement : null
 }
 
