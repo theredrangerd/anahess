@@ -94,13 +94,22 @@ Manifest V3 requires for the options page to persist storage.
   `/game/live/` or `/game/daily/`) — no DOM scraping needed for this part, since the ID is
   always in the URL.
 - Injects a "Review on Anahess" button into the board's **persistent icon row**
-  (Share/Add to Collection/Favorites/Flip Board) — **confirmed present in both DOM states a
-  finished game can be in**: with Chess.com's own post-game recap modal open (shown by
-  default on landing on any finished game, old or new) and after it's dismissed. Deliberately
-  *not* anchored next to Chess.com's own "Game Review" button, because that button only
-  exists while their modal is open — dismissing it removes "Game Review" from the page
-  entirely (replaced by an unrelated "Self Analysis" link). Anchoring to a persistent element
-  instead means our button doesn't flicker in and out based on modal state.
+  (Share/Add to Collection/Favorites/Flip Board, container class
+  `game-icons-container-component`) — **confirmed present in both DOM states a finished game
+  can be in**: with Chess.com's own post-game recap modal open (shown by default on landing
+  on any finished game, old or new) and after it's dismissed. Deliberately *not* anchored next
+  to Chess.com's own "Game Review" button, because that button only exists while their modal
+  is open — dismissing it removes "Game Review" from the page entirely (replaced by an
+  unrelated "Self Analysis" link). Anchoring to a persistent element instead means our button
+  doesn't flicker in and out based on modal state.
+  **Caught during live user testing**: Chess.com actually has *two* elements with
+  `aria-label="Flip Board"` on the page — this bottom row's, and an unrelated, cramped
+  top-right board-controls cluster (Settings/Voice Move/Focus/Theatre/Flip/Emoji Palette) that
+  sits near the clock. A bare `[aria-label="Flip Board"]` query matches whichever comes first
+  in DOM order (the cramped top one), landing the button somewhere visually broken — jerking
+  around whenever the adjacent Settings gear expands, and only clickable after that expansion.
+  The selector must be scoped to `.game-icons-container-component [aria-label="Flip Board"]`
+  to reach the intended row.
 - Watches for re-injection (e.g. via `MutationObserver` on the icon row's container) since
   this is a React SPA and Chess.com's own re-renders could otherwise wipe out a manually
   inserted node — **not yet verified in practice**, this is a known risk class for content
@@ -171,6 +180,14 @@ existing fetch fails the same way it would from a manual typo today.
   for this, but untested here specifically) — first thing to confirm once there's a working
   build to click through. Also untested: her account specifically, in case it renders a
   different UI variant (A/B test, different subscription tier) than the one inspected here.
+- **Found and fixed via live user testing** (post-implementation, on the user's own laptop):
+  the button initially landed in a cramped, jerky top-right board-controls cluster instead of
+  the intended bottom icon row, because Chess.com has two separate elements with
+  `aria-label="Flip Board"` and the original bare-attribute selector matched the wrong one —
+  see `content-script.js`'s `findIconRow()` for the fix (scoped to
+  `.game-icons-container-component`). This was exactly the kind of gap flagged above as
+  "not yet verified in practice" — confirms live-browser testing was worth doing, not just a
+  formality.
 - No Firefox support (Chrome-only per requirements).
 - No Web Store listing — every install is manual "Load unpacked," so an update means
   re-downloading the `extension/` folder and reloading it in `chrome://extensions`.

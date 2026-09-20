@@ -239,3 +239,70 @@ describe('App — favorites', () => {
     expect(await screen.findByRole('button', { name: 'Remove favorite' })).toBeTruthy()
   })
 })
+
+describe('App — deep link from the Chess.com review extension', () => {
+  function setSearch(search: string) {
+    window.history.replaceState({}, '', `/${search}`)
+  }
+
+  beforeEach(() => {
+    // fetchRecentGames' mock call history otherwise accumulates across the
+    // whole file (no global clearMocks), which would make the "not called"
+    // assertion below flaky depending on what ran before this describe.
+    vi.mocked(fetchRecentGames).mockClear()
+  })
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/')
+  })
+
+  it('auto-loads the username and opens the matching game when both params are present', async () => {
+    setSearch('?chesscomUser=alice&gameId=222')
+    vi.mocked(fetchRecentGames).mockResolvedValue([
+      makeGame('https://www.chess.com/game/live/111'),
+      makeGame('https://www.chess.com/game/live/222'),
+    ])
+
+    render(<App />)
+
+    // Jumps straight into the game view — no manual search step, no game list shown.
+    await screen.findByText(/vs bob/i)
+    expect(screen.queryByLabelText(/chess.com username/i)).toBeNull()
+  })
+
+  it('falls back to the game list with a notice when the game ID is not found', async () => {
+    setSearch('?chesscomUser=alice&gameId=999')
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://www.chess.com/game/live/111')])
+
+    render(<App />)
+
+    await screen.findByText(/couldn't find that game/i)
+    // Still lands on the normal game list, not a dead end.
+    expect(screen.getByRole('button', { name: 'Review' })).toBeTruthy()
+  })
+
+  it('behaves exactly as before when no deep-link params are present', () => {
+    render(<App />)
+
+    expect(screen.getByLabelText(/chess.com username/i)).toBeTruthy()
+    expect(fetchRecentGames).not.toHaveBeenCalled()
+  })
+
+  it('clears the "not found" notice once a subsequent manual search runs', async () => {
+    setSearch('?chesscomUser=alice&gameId=999')
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://www.chess.com/game/live/111')])
+
+    render(<App />)
+
+    await screen.findByText(/couldn't find that game/i)
+
+    // A completely different manual search should clear the stale notice,
+    // not carry it over onto an unrelated game list.
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://www.chess.com/game/live/333')])
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'carol' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+
+    await screen.findByRole('button', { name: 'Review' })
+    expect(screen.queryByText(/couldn't find that game/i)).toBeNull()
+  })
+})

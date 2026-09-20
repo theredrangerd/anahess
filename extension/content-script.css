@@ -1,0 +1,16 @@
+/* extension/content-script.css */
+.anahess-review-button {
+  margin-left: 8px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: none;
+  background: #769656;
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.anahess-review-button:hover {
+  background: #5d7a44;
+}
