@@ -28,4 +28,25 @@ describe('Board', () => {
       e2: expect.any(Object),
     })
   })
+
+  it('highlights the checkmate square via customSquareStyles', () => {
+    render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} checkmateSquare="e8" />)
+    expect(mockChessboardProps.customSquareStyles).toMatchObject({
+      e8: expect.any(Object),
+    })
+  })
+
+  it('highlights both squares distinctly when highlightSquare and checkmateSquare are both set', () => {
+    render(
+      <Board
+        fen={START_FEN}
+        interactive
+        onMoveAttempt={() => false}
+        highlightSquare="e2"
+        checkmateSquare="e8"
+      />
+    )
+    const styles = mockChessboardProps.customSquareStyles as Record<string, { backgroundColor: string }>
+    expect(styles.e2.backgroundColor).not.toBe(styles.e8.backgroundColor)
+  })
 })

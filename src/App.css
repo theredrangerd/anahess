@@ -159,6 +159,12 @@
   color: var(--color-accent-text);
 }
 
+.sound-toggle-button {
+  padding: 0.4rem 0.6rem;
+  margin-right: auto;
+  font-weight: 400;
+}
+
 .side-panels {
   flex: 1 1 280px;
   display: flex;

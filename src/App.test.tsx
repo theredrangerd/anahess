@@ -223,6 +223,64 @@ describe('App — Best move critiques the viewed move, not a reply to it', () =>
   })
 })
 
+describe('App — move sounds only play when the current move actually changes', () => {
+  let originalWorker: typeof Worker
+  let playSpy: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/sound-no-op-guard')])
+    originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RespondingFakeWorker
+    playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play')
+  })
+
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+    playSpy.mockRestore()
+  })
+
+  async function openGame() {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+    await screen.findByText(/no notable blunders/i)
+  }
+
+  it('does not replay a sound when an arrow key is pressed at the end of the line', async () => {
+    await openGame()
+
+    // Jump straight to the end of this 2-ply game (e4 e5) — a real
+    // navigation, so it's expected to play e5's sound once.
+    act(() => {
+      fireEvent.keyDown(window, { key: 'ArrowDown' })
+    })
+    await waitFor(() => expect(playSpy).toHaveBeenCalled())
+    const callsAtEnd = playSpy.mock.calls.length
+
+    // Already at the end of the line — nothing to move to, so no sound
+    // (this is the checkmate-at-the-end bug: repeatedly pressing the
+    // forward arrow used to keep replaying the last move's sound).
+    act(() => {
+      fireEvent.keyDown(window, { key: 'ArrowRight' })
+      fireEvent.keyDown(window, { key: 'ArrowDown' })
+    })
+    expect(playSpy.mock.calls.length).toBe(callsAtEnd)
+  })
+
+  it('does not replay a sound when re-clicking the already-current move in the move list', async () => {
+    await openGame()
+
+    fireEvent.click(screen.getByRole('button', { name: 'e5' }))
+    await waitFor(() => expect(playSpy).toHaveBeenCalled())
+    const callsAfterFirstClick = playSpy.mock.calls.length
+
+    fireEvent.click(screen.getByRole('button', { name: 'e5' }))
+    expect(playSpy.mock.calls.length).toBe(callsAfterFirstClick)
+  })
+})
+
 describe('App — favorites', () => {
   beforeEach(() => {
     vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/favorites')])

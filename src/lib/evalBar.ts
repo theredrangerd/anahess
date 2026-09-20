@@ -31,6 +31,25 @@ function checkmateWinner(fen: string | undefined): 'white' | 'black' | null {
 }
 
 /**
+ * The checkmated king's square (e.g. "e8") if `fen` is a checkmate position,
+ * or null otherwise — for highlighting the mated king on the board, so a
+ * checkmate ending is visually unambiguous rather than relying on the
+ * termination text alone.
+ */
+export function checkmatedKingSquare(fen: string | undefined): string | null {
+  if (!fen) return null
+  const chess = new Chess(fen)
+  if (!chess.isCheckmate()) return null
+  const loser = chess.turn() // side to move has no legal moves left, i.e. the loser
+  for (const row of chess.board()) {
+    for (const square of row) {
+      if (square && square.type === 'k' && square.color === loser) return square.square
+    }
+  }
+  return null
+}
+
+/**
  * Percentage (0-100) of the bar that should be filled as White's. `fen` is
  * optional context used only to special-case an already-checkmated
  * position (see `checkmateWinner`); the eval-based scaling below already

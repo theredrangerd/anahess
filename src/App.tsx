@@ -7,6 +7,9 @@ import { StockfishEngine } from './lib/stockfishEngine'
 import { isMobile, analysisDepthFor } from './lib/mobile'
 import { isEditableTarget, nextNodeForKey } from './lib/moveNavigation'
 import { describeTermination, outcomeForPlayer, playerColor, opponentUsername, OUTCOME_LABEL } from './lib/gameResult'
+import { checkmatedKingSquare } from './lib/evalBar'
+import { soundAssetsForNode } from './lib/moveSound'
+import { isSoundMuted, playSounds, setSoundMuted } from './lib/soundPlayer'
 import {
   STARTING_FEN,
   addMove,
@@ -50,11 +53,19 @@ export default function App() {
   const [gameSummaries, setGameSummaries] = useState<Record<string, GameSummary | null>>({})
   const [countryFlags, setCountryFlags] = useState<Record<string, string | null>>({})
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set())
+  const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted())
 
   const treeRef = useRef<GameTree | null>(null)
   useEffect(() => {
     treeRef.current = tree
   }, [tree])
+
+  // The keydown-driven arrow-key handler below is only re-created when
+  // `selectedIndex` changes (see its effect's deps), so it can't just
+  // close over `boardOrientation` from the current render — that'd freeze
+  // it at whatever it was when the game was opened. A ref keeps it fresh
+  // without re-subscribing the listener on every render.
+  const boardOrientationRef = useRef<'white' | 'black'>('white')
 
   // Kept alive for the whole time a game is open (not just its initial
   // batch analysis) so variation moves can be analyzed as they're played
@@ -265,6 +276,14 @@ export default function App() {
         if (next === null) return prev
         event.preventDefault()
         setHighlightSquare(null)
+        // nextNodeForKey deliberately returns the *same* id when there's
+        // nowhere to go (e.g. ArrowRight at the end of a line) rather than
+        // null, so a plain "assets exist" check would replay that node's
+        // sound on every keypress even though nothing moved.
+        if (next !== prev) {
+          const assets = soundAssetsForNode(currentTree, next, boardOrientationRef.current)
+          if (assets) playSounds(assets)
+        }
         return next
       })
     }
@@ -273,11 +292,24 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedIndex])
 
+  function toggleSoundMuted() {
+    const next = !soundMuted
+    setSoundMuted(next)
+    setSoundMutedState(next)
+  }
+
   // Wraps setCurrentNodeId for the move list / move controls, so jumping
   // to a different node always clears a stale best-move/hint highlight
-  // left over from wherever the cursor was before.
+  // left over from wherever the cursor was before, and plays that node's
+  // move sound. Re-selecting the already-current node (e.g. clicking the
+  // bolded move in the move list again) is a no-op, not a move, so it
+  // must not replay the sound.
   function selectNode(nodeId: string) {
     setHighlightSquare(null)
+    if (tree && nodeId !== currentNodeId) {
+      const assets = soundAssetsForNode(tree, nodeId, boardOrientation)
+      if (assets) playSounds(assets)
+    }
     setCurrentNodeId(nodeId)
   }
 
@@ -338,6 +370,8 @@ export default function App() {
     setTree(nextTree)
     setCurrentNodeId(nodeId)
     setHighlightSquare(null)
+    const assets = soundAssetsForNode(nextTree, nodeId, boardOrientation)
+    if (assets) playSounds(assets)
     const gameUrl = games[selectedIndex].url
     const gamePgn = games[selectedIndex].pgn
     void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
@@ -398,6 +432,8 @@ export default function App() {
       setTree(nextTree)
       setCurrentNodeId(nodeId)
       setHighlightSquare(attempt.from)
+      const assets = soundAssetsForNode(nextTree, nodeId, boardOrientation)
+      if (assets) playSounds(assets)
       void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
       void analyzeVariationMove(nextTree.nodes[nodeId], referenceNode.id, gameUrl, gamePgn)
     } finally {
@@ -425,7 +461,11 @@ export default function App() {
       const attempt = tryMoveSan(referenceNode.fen, bestMove)
       if (!attempt) return
 
-      if (referenceNode.id !== currentNodeId) setCurrentNodeId(referenceNode.id)
+      if (referenceNode.id !== currentNodeId) {
+        setCurrentNodeId(referenceNode.id)
+        const assets = soundAssetsForNode(tree, referenceNode.id, boardOrientation)
+        if (assets) playSounds(assets)
+      }
       setHighlightSquare(attempt.from)
     } finally {
       setRevealingBestMove(false)
@@ -438,10 +478,19 @@ export default function App() {
   }, [tree, currentNodeId])
 
   const currentCoaching = tree && currentNodeId ? tree.nodes[currentNodeId].coached ?? null : null
+  // Highlights the mated king whenever the currently viewed position is
+  // checkmate, mainline or variation alike — a stronger, unambiguous visual
+  // cue that this specific ending was checkmate, rather than relying solely
+  // on the termination text under the board.
+  const checkmateSquare = useMemo(() => checkmatedKingSquare(currentFen), [currentFen])
 
   const selectedGame = selectedIndex !== null ? games[selectedIndex] : null
   const boardOrientation: 'white' | 'black' = selectedGame ? playerColor(selectedGame, username.trim()) : 'white'
   const selectedGameOutcome = selectedGame ? outcomeForPlayer(selectedGame, username.trim()) : null
+
+  useEffect(() => {
+    boardOrientationRef.current = boardOrientation
+  }, [boardOrientation])
 
   // Once a game is selected we're in the "game view" — the search form and
   // game list step aside so the selected game isn't buried below them, and
@@ -486,10 +535,19 @@ export default function App() {
                     onMoveAttempt={handleMoveAttempt}
                     orientation={boardOrientation}
                     highlightSquare={highlightSquare ?? undefined}
+                    checkmateSquare={checkmateSquare ?? undefined}
                   />
                 </div>
                 <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />
                 <div className="reveal-controls">
+                  <button
+                    className="reveal-button hint-button sound-toggle-button"
+                    onClick={toggleSoundMuted}
+                    aria-label={soundMuted ? 'Unmute move sounds' : 'Mute move sounds'}
+                    aria-pressed={soundMuted}
+                  >
+                    {soundMuted ? '🔇' : '🔊'}
+                  </button>
                   <button
                     className="reveal-button best-move-button"
                     onClick={revealBestMove}

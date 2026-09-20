@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { evalBarFillPercent, evalBarLabel } from './evalBar'
+import { evalBarFillPercent, evalBarLabel, checkmatedKingSquare } from './evalBar'
 
 describe('evalBarFillPercent', () => {
   it('returns 50 (even split) for an exactly equal position', () => {
@@ -90,5 +90,27 @@ describe('evalBarLabel', () => {
   it('shows "0-1" when Black delivered checkmate', () => {
     const fenAfterFoolsMate = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
     expect(evalBarLabel({ evalCp: 0, bestMove: '', mate: 0 }, fenAfterFoolsMate)).toBe('0-1')
+  })
+})
+
+describe('checkmatedKingSquare', () => {
+  it('returns the mated king\'s square for Black getting checkmated', () => {
+    // Scholar's mate: Black's king on e8 is checkmated.
+    const fenAfterScholarsMate = 'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4'
+    expect(checkmatedKingSquare(fenAfterScholarsMate)).toBe('e8')
+  })
+
+  it('returns the mated king\'s square for White getting checkmated', () => {
+    // Fool's mate: White's king on e1 is checkmated.
+    const fenAfterFoolsMate = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
+    expect(checkmatedKingSquare(fenAfterFoolsMate)).toBe('e1')
+  })
+
+  it('returns null for a non-checkmate position', () => {
+    expect(checkmatedKingSquare('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')).toBeNull()
+  })
+
+  it('returns null when there is no fen', () => {
+    expect(checkmatedKingSquare(undefined)).toBeNull()
   })
 })
