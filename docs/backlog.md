@@ -12,14 +12,20 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Ideas (not sized/scoped yet)
 
-#### A browser extension that opens a just-played game straight from chess.com
-Idea for later: a browser extension the user could trigger right after finishing a game on
-chess.com, which opens this app and jumps straight into viewing/analyzing that game — no manual
-"search username, find the game in the list" step. Not scoped yet (how it identifies "the game
-just played," whether it's a content-script button injected into chess.com's own page, a
-right-click/toolbar action, how it hands the game off to this app — new tab with a URL param?
+#### On-board move-quality icons (Chess.com-style badges), not just text
+Right now move-quality feedback (best/good/inaccuracy/mistake/blunder) is only conveyed via the
+text explanation under the board. Wants a Chess.com-style visual badge too — a small icon
+overlaid on/next to the square the piece moved to, mirroring Chess.com's own symbol set (e.g. a
+star-in-circle for a best/brilliant move, "!" for a good/interesting move, "?!" for an
+inaccuracy, "?" for a mistake, "??" for a blunder — exact icon-to-tag mapping and art style not
+locked in yet, just "mimic what Chess.com does"). Not scoped yet — open questions: SVG icons
+authored from scratch vs. sourcing Chess.com's own (licensing question, same as the move-sound
+assets) vs. a simpler text-glyph badge; where exactly it anchors on the board (`Board.tsx` already
+places one overlay — the mated-king highlight square — as prior art for square-relative
+positioning); whether it shows for every coached move or only the current one; behavior in
+variations (coaching already runs live there per the analyze-as-you-go work).
 - deliberately left open until picked up.
-- **Area:** new feature / browser extension
+- **Area:** board UI / coaching feedback (`src/lib/coachingEngine.ts`, `src/components/Board.tsx`)
 
 #### Lichess support alongside Chess.com (type in a Lichess username too)
 Idea for later: let the search accept a Lichess username and fetch/analyze that player's games
@@ -54,6 +60,16 @@ off parsed PGN, not the platform:
 _(none yet)_
 
 ## Done
+
+### A browser extension that opens a just-played game straight from chess.com
+Built as a Manifest V3 extension (`extension/`): a content script injects a "Review on Anahess"
+button into chess.com game pages, which reads the game ID straight out of the page URL and opens
+this app to that game — no manual username-search/game-list step. A background service worker
+relays opening the options page (Chess.com username config) since content scripts can't do that
+directly. Ships pointed at the deployed `anahess.vercel.app`. See the related fix below for the
+live-game-completion edge case this surfaced.
+- **Area:** new feature / browser extension (`extension/manifest.json`,
+  `extension/content-script.js`, `extension/background.js`, `extension/options.html`)
 
 ### "Review on Anahess" button didn't appear right after finishing a game, only on revisit
 Reproduced live by playing a real game through to completion (via browser automation) rather
