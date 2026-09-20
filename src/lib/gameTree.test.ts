@@ -8,6 +8,7 @@ import {
   attachEval,
   attachCoaching,
   referenceNodeForReveal,
+  destinationSquareForNode,
 } from './gameTree'
 
 const FEN_AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
@@ -88,6 +89,33 @@ describe('referenceNodeForReveal', () => {
   it('returns the root itself when viewing the start of the game', () => {
     const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
     expect(referenceNodeForReveal(tree, tree.rootId).id).toBe(tree.rootId)
+  })
+})
+
+describe('destinationSquareForNode', () => {
+  it('returns the square the move landed on, for the on-board badge overlay', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
+    const mainline = getMainlinePath(tree)
+    expect(destinationSquareForNode(tree, mainline[0].id)).toBe('e4')
+    expect(destinationSquareForNode(tree, mainline[1].id)).toBe('e5')
+  })
+
+  it('resolves a knight move to its actual destination, not a same-square coincidence', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
+    const mainline = getMainlinePath(tree)
+    const withKnight = addMove(
+      tree,
+      mainline[1].id,
+      'Nf3',
+      'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2'
+    )
+    expect(destinationSquareForNode(withKnight.tree, withKnight.nodeId)).toBe('f3')
+  })
+
+  // The root has no move leading to it, so there's no square to badge.
+  it('returns undefined for the root node', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_AFTER_E4, FEN_AFTER_E4_E5])
+    expect(destinationSquareForNode(tree, tree.rootId)).toBeUndefined()
   })
 })
 

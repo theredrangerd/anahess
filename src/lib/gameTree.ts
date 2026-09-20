@@ -5,6 +5,7 @@
 // the one passed in, so callers (App.tsx) can treat trees as immutable
 // React state.
 import type { EvalResult, GameTree, MoveCoaching, MoveNode } from '../types'
+import { tryMoveSan } from './chessMove'
 
 export const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -111,6 +112,20 @@ export function getMainlinePath(tree: GameTree): MoveNode[] {
 export function referenceNodeForReveal(tree: GameTree, nodeId: string): MoveNode {
   const node = tree.nodes[nodeId]
   return node.parentId ? tree.nodes[node.parentId] : node
+}
+
+/**
+ * The square `nodeId`'s move landed on, for the on-board move-quality badge
+ * overlay. `MoveNode` doesn't store this directly, so it's derived by
+ * replaying the node's SAN against its parent's FEN (same approach
+ * `tryMoveSan` already provides for the best-move/hint highlight). The
+ * root has no move leading to it, so it has no destination square.
+ */
+export function destinationSquareForNode(tree: GameTree, nodeId: string): string | undefined {
+  const node = tree.nodes[nodeId]
+  if (!node.san || !node.parentId) return undefined
+  const parentFen = tree.nodes[node.parentId].fen
+  return tryMoveSan(parentFen, node.san)?.to
 }
 
 function updateNode(tree: GameTree, nodeId: string, patch: Partial<MoveNode>): GameTree {

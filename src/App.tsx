@@ -16,6 +16,7 @@ import {
   attachCoaching,
   attachEval,
   createTreeFromMainline,
+  destinationSquareForNode,
   getMainlinePath,
   getPath,
   referenceNodeForReveal,
@@ -510,6 +511,13 @@ export default function App() {
   // cue that this specific ending was checkmate, rather than relying solely
   // on the termination text under the board.
   const checkmateSquare = useMemo(() => checkmatedKingSquare(currentFen), [currentFen])
+  // Chess.com-style move-quality badge on the square the current move
+  // landed on, mirroring the text explanation panel's own scope (current
+  // move only, mainline or variation alike).
+  const badgeSquare = useMemo(
+    () => (tree && currentNodeId ? destinationSquareForNode(tree, currentNodeId) : undefined),
+    [tree, currentNodeId]
+  )
 
   const selectedGame = selectedIndex !== null ? games[selectedIndex] : null
   const boardOrientation: 'white' | 'black' = selectedGame ? playerColor(selectedGame, username.trim()) : 'white'
@@ -563,6 +571,8 @@ export default function App() {
                     orientation={boardOrientation}
                     highlightSquare={highlightSquare ?? undefined}
                     checkmateSquare={checkmateSquare ?? undefined}
+                    badgeSquare={badgeSquare}
+                    badgeTag={currentCoaching?.tag}
                   />
                 </div>
                 <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />

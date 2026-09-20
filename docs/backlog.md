@@ -12,21 +12,6 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Ideas (not sized/scoped yet)
 
-#### On-board move-quality icons (Chess.com-style badges), not just text
-Right now move-quality feedback (best/good/inaccuracy/mistake/blunder) is only conveyed via the
-text explanation under the board. Wants a Chess.com-style visual badge too — a small icon
-overlaid on/next to the square the piece moved to, mirroring Chess.com's own symbol set (e.g. a
-star-in-circle for a best/brilliant move, "!" for a good/interesting move, "?!" for an
-inaccuracy, "?" for a mistake, "??" for a blunder — exact icon-to-tag mapping and art style not
-locked in yet, just "mimic what Chess.com does"). Not scoped yet — open questions: SVG icons
-authored from scratch vs. sourcing Chess.com's own (licensing question, same as the move-sound
-assets) vs. a simpler text-glyph badge; where exactly it anchors on the board (`Board.tsx` already
-places one overlay — the mated-king highlight square — as prior art for square-relative
-positioning); whether it shows for every coached move or only the current one; behavior in
-variations (coaching already runs live there per the analyze-as-you-go work).
-- deliberately left open until picked up.
-- **Area:** board UI / coaching feedback (`src/lib/coachingEngine.ts`, `src/components/Board.tsx`)
-
 #### Lichess support alongside Chess.com (type in a Lichess username too)
 Idea for later: let the search accept a Lichess username and fetch/analyze that player's games
 the same way, instead of only Chess.com. Scoped out at a high level already — looked doable
@@ -60,6 +45,22 @@ off parsed PGN, not the platform:
 _(none yet)_
 
 ## Done
+
+### On-board move-quality icons (Chess.com-style badges), not just text
+Went with Chess.com's own badge art (used with permission, same basis as the move-sound MP3s),
+covering all six tags `coachingEngine.ts` produces — best/good/book/inaccuracy/mistake/blunder —
+though the user also supplied brilliant/great/excellent/miss icons that go unused since the
+coaching engine doesn't emit those tags today. Reused the existing square-relative-overlay
+pattern `Board.tsx` already had for the mated-king highlight: the badge is just another
+`customSquareStyles` entry (a `backgroundImage` in the square's top-right corner rather than a
+plain `backgroundColor`), so it composes cleanly if a badge square happens to coincide with a
+highlight/checkmate square. Since `MoveNode` doesn't store the destination square of its own
+move, added `destinationSquareForNode` (`gameTree.ts`) to derive it on demand by replaying the
+node's SAN against its parent's FEN — reusing `tryMoveSan`, the same helper the best-move/hint
+reveal already relies on. Scoped to the currently-viewed move only (mainline or variation alike),
+mirroring the text explanation panel's own scope; no move-list changes.
+- **Area:** board UI / coaching feedback (`src/components/Board.tsx`, `src/lib/gameTree.ts`,
+  `public/badges/`)
 
 ### A browser extension that opens a just-played game straight from chess.com
 Built as a Manifest V3 extension (`extension/`): a content script injects a "Review on Anahess"
