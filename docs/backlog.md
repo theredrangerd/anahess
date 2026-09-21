@@ -42,6 +42,30 @@ from Chess.com's own rating. No decisions yet on: what metric, computed from how
 where it lives in the UI, or whether it's per-game or trending across games. Revisit once the
 badge/tier and opening-name items above are settled.
 
+#### Puzzles feature
+Big/unscoped — user request after seeing the analysis flow. Rough idea: tactics puzzles
+(find-the-best-move drills), likely sourced from positions pulled out of the player's own analyzed
+games (a real blunder/missed-tactic moment becomes "what should have been played here?") rather
+than a generic external puzzle set, since that's the app's differentiator vs. Chess.com/Lichess's
+own puzzle trainers. Open questions to work out when picked up: where candidate positions come
+from (blunder/mistake-tagged moves already exist via `coachingEngine.ts`'s tags — could seed from
+those), how "solved" is judged (exact best-move match vs. any move within some eval tolerance),
+whether there's a queue/streak/rating for puzzles specifically (separate from game accuracy), and
+where this lives in the UI (new top-level view vs. a panel off a game). Needs its own design pass
+before scoping into concrete tasks.
+
+#### Coaching feature (beyond per-move tags/explanations)
+Big/unscoped — user request, distinct from the existing per-move `coachingEngine.ts`
+tags/explanations which already ship. Rough idea: something more like an active coach — e.g.
+higher-level per-game or cross-game feedback ("you keep dropping pieces to forks in the
+middlegame", opening-specific weaknesses, recurring mistake patterns) rather than just a per-move
+label. Open questions: whether this is rule-based (pattern-match recurring mistake types across a
+player's analyzed games, using data already in IndexedDB via `gamePersistence.ts`) or LLM-based
+(feed a game's moves/tags to a language model for a narrative summary — cost/latency/API-key
+considerations), and where it surfaces (end-of-game summary panel vs. a separate
+trends/dashboard view, possibly overlapping with the already-deferred Elo/analytics idea above).
+Needs its own design pass before scoping into concrete tasks.
+
 #### Lichess support alongside Chess.com (type in a Lichess username too)
 Idea for later: let the search accept a Lichess username and fetch/analyze that player's games
 the same way, instead of only Chess.com. Scoped out at a high level already — looked doable
