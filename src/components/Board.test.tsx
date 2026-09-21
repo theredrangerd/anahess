@@ -81,4 +81,59 @@ describe('Board', () => {
     expect(styles.e4.backgroundColor).toBeDefined()
     expect(styles.e4.backgroundImage).toContain('blunder.png')
   })
+
+  it('colors the badge square by move quality, distinctly per tag', () => {
+    const { rerender } = render(
+      <Board fen={START_FEN} interactive onMoveAttempt={() => false} badgeSquare="e4" badgeTag="blunder" />
+    )
+    const blunderStyles = mockChessboardProps.customSquareStyles as Record<string, { backgroundColor: string }>
+    const blunderColor = blunderStyles.e4.backgroundColor
+
+    rerender(<Board fen={START_FEN} interactive onMoveAttempt={() => false} badgeSquare="e4" badgeTag="best" />)
+    const bestStyles = mockChessboardProps.customSquareStyles as Record<string, { backgroundColor: string }>
+
+    expect(blunderColor).toBeDefined()
+    expect(bestStyles.e4.backgroundColor).toBeDefined()
+    expect(bestStyles.e4.backgroundColor).not.toBe(blunderColor)
+  })
+
+  it('renders the brilliant badge icon and a distinct square color for a brilliant move', () => {
+    render(
+      <Board fen={START_FEN} interactive onMoveAttempt={() => false} badgeSquare="h7" badgeTag="brilliant" />
+    )
+    const styles = mockChessboardProps.customSquareStyles as Record<
+      string,
+      { backgroundColor: string; backgroundImage: string }
+    >
+    expect(styles.h7.backgroundImage).toContain('brilliant')
+    expect(styles.h7.backgroundColor).toBeDefined()
+  })
+
+  it('renders the excellent badge icon', () => {
+    render(
+      <Board fen={START_FEN} interactive onMoveAttempt={() => false} badgeSquare="e4" badgeTag="excellent" />
+    )
+    const styles = mockChessboardProps.customSquareStyles as Record<string, { backgroundImage: string }>
+    expect(styles.e4.backgroundImage).toContain('excellent')
+  })
+
+  it('checkmate color still wins over a badge color on the same square', () => {
+    render(
+      <Board
+        fen={START_FEN}
+        interactive
+        onMoveAttempt={() => false}
+        checkmateSquare="e4"
+        badgeSquare="e4"
+        badgeTag="best"
+      />
+    )
+    const styles = mockChessboardProps.customSquareStyles as Record<
+      string,
+      { backgroundColor: string; backgroundImage: string }
+    >
+    expect(styles.e4.backgroundColor).toBe('rgba(196, 46, 46, 0.65)')
+    // The badge icon itself should still render alongside the checkmate color.
+    expect(styles.e4.backgroundImage).toContain('best.png')
+  })
 })

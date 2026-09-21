@@ -256,7 +256,7 @@ export default function App() {
       try {
         const results = await engine.analyzeGame(parsed.fenAtPly, depth)
         if (cancelled) return
-        const { coachedMoves, summary: s } = coachGame(parsed.moves, results)
+        const { coachedMoves, summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly)
         const mainline = getMainlinePath(initialTree)
         let analyzedTree = initialTree
         mainline.forEach((node, i) => {

@@ -1,14 +1,23 @@
 import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
 import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
+import { isMaterialSacrifice } from './material'
 
 const BOOK_PLY_COUNT = 8
 
 const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
+  brilliant: [
+    "Brilliant! That's a real sacrifice, and it holds up — great vision.",
+    'Brilliant move — giving up material there takes some nerve, and it works.',
+  ],
   best: [
     "That was the engine's top choice — great move!",
     'Best move on the board — nice find.',
     "Right out of the engine's playbook — well played.",
+  ],
+  excellent: [
+    "Excellent — right up there with the engine's top pick.",
+    'Excellent move — barely any difference from the best option here.',
   ],
   good: [
     'A solid, reasonable move.',
@@ -29,12 +38,72 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
   ],
 }
 
-function tagForLoss(loss: number, isBestMove: boolean): MoveTag {
-  if (isBestMove) return 'best'
+function tagForLoss(loss: number, isBestMove: boolean, isBrilliant: boolean): MoveTag {
+  if (isBestMove) return isBrilliant ? 'brilliant' : 'best'
   if (loss >= 300) return 'blunder'
   if (loss >= 100) return 'mistake'
   if (loss >= 50) return 'inaccuracy'
-  return 'good'
+  if (loss >= 20) return 'good'
+  return isBrilliant ? 'brilliant' : 'excellent'
+}
+
+// Centipawns don't map linearly onto practical winning chances: the gap
+// between +50 and -100 is the difference between "slightly better" and
+// "slightly worse", while the same 150cp gap between +900 and +750 is
+// meaningless — both are just "totally winning". A flat cp threshold treats
+// those two cases identically, which is wrong in both directions (too
+// lenient deep in a winning position, too strict near equality). Converting
+// through win probability first (same logistic curve Lichess uses for its
+// accuracy/win% stat) fixes that. Coefficient/formula: standard
+// centipawn-to-win% conversion, from White's perspective.
+function cpToWinPercent(cp: number): number {
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1)
+}
+
+/** Win probability (0-100) from the perspective of whoever is about to move. */
+function moverWinPercent(evalCp: number, whiteToMove: boolean): number {
+  const whiteWinPercent = cpToWinPercent(evalCp)
+  return whiteToMove ? whiteWinPercent : 100 - whiteWinPercent
+}
+
+// Below this many percentage points of win probability, two lines count as
+// "comparably good" — a real alternative existed. (Replaces a naive flat cp
+// gap, which either over- or under-counted depending on how lopsided the
+// position already was — see cpToWinPercent's comment.)
+const FORCED_ALTERNATIVE_WIN_PCT_GAP = 10
+
+// A sacrifice in an already-decided position isn't a meaningful risk — giving
+// up material when you're already winning 95%+ of the time (or lost that
+// badly) isn't "hard to find" or brave, it's just cleanup or a desperate
+// flail. Outside this window around 50/50, a sac never counts as brilliant,
+// regardless of the win% gap to the second-best line (this is what actually
+// excludes "sac'd a piece while already +9" from getting tagged brilliant —
+// a flat cp gap alone couldn't distinguish that from a genuine toss-up).
+const BLOWOUT_WIN_PCT_MARGIN = 45
+
+/**
+ * Did the position right before this move offer a real alternative to the
+ * sacrifice — i.e. was it NOT the only good move, AND was the position not
+ * already decided one way or the other? A forced mating attack
+ * (prevEval.mate set) always counts as "yes" regardless of the above:
+ * finding the precise winning sequence in a forced mate is exactly the kind
+ * of thing a brilliancy tag is for, even though the position is inherently
+ * "decided" (that's the whole point of a mating attack) and there was
+ * technically only one move that didn't blow the win. Otherwise this needs
+ * prevEval.secondBestEvalCp (the engine's second line, via MultiPV — see
+ * stockfishEngine.ts) to be close enough to the best line's eval, in win%
+ * terms; if that data is missing (too few legal moves for a real second
+ * line, or the engine simply didn't report one), that itself is a signal
+ * there wasn't a real alternative, so this defaults to "no".
+ */
+function hadComparableAlternative(prevEval: EvalResult | undefined, whiteToMove: boolean): boolean {
+  if (!prevEval) return false
+  if (prevEval.mate !== undefined) return true
+  if (Math.abs(moverWinPercent(prevEval.evalCp, whiteToMove) - 50) > BLOWOUT_WIN_PCT_MARGIN) return false
+  if (prevEval.secondBestEvalCp === undefined) return false
+  const bestPct = moverWinPercent(prevEval.evalCp, whiteToMove)
+  const secondPct = moverWinPercent(prevEval.secondBestEvalCp, whiteToMove)
+  return Math.abs(bestPct - secondPct) < FORCED_ALTERNATIVE_WIN_PCT_GAP
 }
 
 /**
@@ -50,7 +119,7 @@ function pickPhrasing(tag: Exclude<MoveTag, 'book'>, ply: number): string {
 function explanationFor(tag: MoveTag, san: string, ply: number, lossCp: number, mateIn?: number): string {
   if (tag === 'book') return ''
   const phrasing = pickPhrasing(tag, ply)
-  if (tag === 'best' || tag === 'good') return phrasing
+  if (tag === 'best' || tag === 'good' || tag === 'excellent' || tag === 'brilliant') return phrasing
   // A missed-mate blunder's raw centipawn swing can be tiny or even negative
   // (mate scores don't behave like ordinary eval deltas) — describe the
   // forced mate itself rather than a misleading pawn count.
@@ -94,7 +163,11 @@ export function coachMove(
   ply: number,
   san: string,
   prevEval: EvalResult | undefined,
-  currentEval: EvalResult
+  currentEval: EvalResult,
+  /** FEN right before this move — with fenAfterReply, used to detect a 'brilliant' sacrifice. */
+  fenBefore?: string,
+  /** FEN two plies later (after the opponent's actual reply), if the game goes that far. */
+  fenAfterReply?: string
 ): CoachedMove {
   if (ply < BOOK_PLY_COUNT) {
     return { ply, tag: 'book', explanation: '' }
@@ -114,7 +187,9 @@ export function coachMove(
   // advice for the opponent. The move the engine wanted played AT this ply
   // is the bestMove of the position BEFORE it: prevEval.
   const isBestMove = san === prevEval?.bestMove
-  const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove)
+  const isSacrifice = !missedMate && isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
+  const isBrilliant = isSacrifice && hadComparableAlternative(prevEval, whiteToMove)
+  const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove, isBrilliant)
 
   const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
   return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }
@@ -123,13 +198,17 @@ export function coachMove(
 /**
  * Pure function: given a game's moves and per-ply engine evals, returns a
  * tag + plain-language explanation per move plus a per-game summary.
+ * `fenAtPly` (post-move FEN per ply, as returned by parseGame) is optional
+ * and only used to detect 'brilliant' sacrifices — omit it and every move
+ * still tags fine, just never as 'brilliant'.
  */
 export function coachGame(
   moves: string[],
-  evals: EvalResult[]
+  evals: EvalResult[],
+  fenAtPly?: string[]
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
   const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
-    coachMove(ply, san, evals[ply - 1], evals[ply])
+    coachMove(ply, san, evals[ply - 1], evals[ply], fenAtPly?.[ply - 1], fenAtPly?.[ply + 1])
   )
 
   return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals) }

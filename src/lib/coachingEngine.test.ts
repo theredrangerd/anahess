@@ -76,16 +76,26 @@ describe('coachGame', () => {
     evals[8] = { evalCp: 20, bestMove: 'Bc4' } // engine wanted Bc4 at ply 9
     evals[9] = { evalCp: 25, bestMove: 'Nf6' } // Nf6 is advice for the REPLY, not this move
 
+    // Tiny (5cp) loss and not the literal engine pick -> excellent, not best.
     const { coachedMoves } = coachGame(moves, evals)
-    expect(coachedMoves[9].tag).toBe('good')
+    expect(coachedMoves[9].tag).toBe('excellent')
   })
 
-  it('tags a small-loss move that differs from the engine best move as good, not best', () => {
+  it('tags a near-zero-loss move that differs from the engine best move as excellent, not best', () => {
     const moves = [...Array(9).fill('e4'), 'Nf3'] // played move differs from bestMove ('e4')
     const evals = evalSeq([...Array(9).fill(20), 25])
     const { coachedMoves } = coachGame(moves, evals)
 
-    expect(coachedMoves[9].tag).toBe('good')
+    expect(coachedMoves[9].tag).toBe('excellent')
+  })
+
+  it('tags a real but modest loss (20-49cp) as good', () => {
+    // ply 8 is even -> White to move. Eval drops from +20 to -10 = 30cp loss for White.
+    const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
+    const evals = evalSeq([...Array(8).fill(20), -10, -10])
+    const { coachedMoves } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].tag).toBe('good')
   })
 
   it('tags a Black move as a mistake/blunder when the eval rises after it (bad for Black)', () => {
@@ -101,14 +111,15 @@ describe('coachGame', () => {
     expect(summary.blunders).toBe(1)
   })
 
-  it('tags a Black move as good when the eval drops after it (good for Black)', () => {
+  it('tags a Black move as excellent (not penalized) when the eval drops after it (good for Black)', () => {
     // ply 9 is odd -> Black to move. Eval dropping (better for Black) should not be penalized.
-    // Played move differs from bestMove so this exercises loss-based bucketing.
+    // Played move differs from bestMove so this exercises loss-based bucketing. The negative
+    // loss (position improved) lands well under the 'good' band, so it's 'excellent'.
     const moves = [...Array(9).fill('e4'), 'Nf3']
     const evals = evalSeq([...Array(9).fill(20), -100])
     const { coachedMoves } = coachGame(moves, evals)
 
-    expect(coachedMoves[9].tag).toBe('good')
+    expect(coachedMoves[9].tag).toBe('excellent')
   })
 
   // `mate` is White-perspective (see EvalResult). "You handed the opponent a
@@ -218,5 +229,124 @@ describe('coachMove', () => {
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'Bc4' }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Nf6' }
     expect(coachMove(9, 'Bc4', prevEval, currentEval).tag).toBe('best')
+  })
+
+  // fenBefore/fenAfterReply are optional and only feed the brilliant/sacrifice
+  // check (see material.test.ts for materialBalance/isMaterialSacrifice
+  // coverage) — these two FENs differ only by White's queen, standing in for
+  // "queen sac'd on move 9, recaptured on move 10".
+  const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+  const WHITE_QUEEN_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1'
+
+  it("tags the engine's best move as brilliant when it sacrifices material, holds, AND had a comparable alternative", () => {
+    // secondBestEvalCp close to evalCp (30cp gap) -> there was a real second-best option, not a forced move.
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('brilliant')
+  })
+
+  it('does not tag a non-sacrificing best move as brilliant', () => {
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4', secondBestEvalCp: 0 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'e5' }
+    const move = coachMove(8, 'e4', prevEval, currentEval, FULL_MATERIAL_FEN, FULL_MATERIAL_FEN)
+    expect(move.tag).toBe('best')
+  })
+
+  it('does not tag a move as brilliant when fenBefore/fenAfterReply are omitted', () => {
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    expect(coachMove(8, 'Qxh7', prevEval, currentEval).tag).toBe('best')
+  })
+
+  it('does not tag a sacrifice as brilliant when it was the only good move (forced) — big gap to the second-best line', () => {
+    // secondBestEvalCp is 350cp worse than evalCp — nothing else came close, so this wasn't
+    // "the best among other decent options", it was basically the only real move.
+    const prevEval: EvalResult = { evalCp: 300, bestMove: 'Qxh7', secondBestEvalCp: -50 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('best')
+  })
+
+  it('does not tag a sacrifice as brilliant when no second-best-line data is available', () => {
+    // No secondBestEvalCp at all (e.g. too few legal moves for the engine to report a real
+    // multipv-2 line) — treated the same as "forced", not brilliant.
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7' }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('best')
+  })
+
+  it('tags a sacrifice in a forced mating attack as brilliant even with no comparable-alternative data', () => {
+    // prevEval.mate set (a forced mate was already on the board before this move) always counts
+    // as "had a comparable alternative" — finding the precise winning sac in a mating attack IS
+    // the brilliancy case, regardless of multipv data.
+    const prevEval: EvalResult = { evalCp: 900, bestMove: 'Qxh7', mate: 3 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('brilliant')
+  })
+
+  it('does not tag a sacrifice as brilliant when the position was already decided (blowout guard)', () => {
+    // evalCp 900, secondBestEvalCp 850 — only a 50cp gap, which the old flat-cp threshold
+    // (150) would have happily called "comparable". But both lines are >95% win probability:
+    // the game is already decided, so giving up material here isn't a meaningful risk.
+    const prevEval: EvalResult = { evalCp: 900, bestMove: 'Qxh7', secondBestEvalCp: 850 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('best')
+  })
+
+  it('does not tag a sacrifice as brilliant when the raw cp gap is small but win% gap is not (near equality)', () => {
+    // evalCp 30, secondBestEvalCp -100 — only a 130cp raw gap (under the old 150cp threshold,
+    // this would have passed as "comparable"). But near equality the logistic curve is steep:
+    // that swing is actually ~52.8% vs ~40.9% win probability, a real ~12-point difference in
+    // practical winning chances, not noise — so it correctly reads as NOT comparable.
+    const prevEval: EvalResult = { evalCp: 30, bestMove: 'Qxh7', secondBestEvalCp: -100 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('best')
+  })
+
+  it('tags a sacrifice as brilliant when the raw cp gap is large but win% gap is not (deep in a winning position)', () => {
+    // evalCp 700, secondBestEvalCp 500 — a 200cp raw gap (over the old 150cp threshold, this
+    // would have failed as "forced"). But both lines are solidly winning (~92.9% vs ~86.3%),
+    // only a ~6.6-point real difference in practical winning chances — a genuine choice existed.
+    const prevEval: EvalResult = { evalCp: 700, bestMove: 'Qxh7', secondBestEvalCp: 500 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    expect(move.tag).toBe('brilliant')
+  })
+})
+
+describe('coachGame with fenAtPly', () => {
+  const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+  const WHITE_QUEEN_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1'
+
+  it('threads fenAtPly through to detect a brilliant sacrifice in a full-game batch', () => {
+    // ply 8 (White, 'Qxh7') is the engine's top pick and sacrifices the queen;
+    // ply 9 (Black, 'Kxh7') is the recapture that shows up as White's material loss.
+    const moves = [...Array(8).fill('e4'), 'Qxh7', 'Kxh7']
+    const evals = evalSeq([...Array(8).fill(20), 25, 25])
+    // secondBestEvalCp close to evalCp (40cp gap) -> a real alternative existed, not forced.
+    evals[7] = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -20 }
+    const fenAtPly = [
+      ...Array(7).fill(FULL_MATERIAL_FEN),
+      FULL_MATERIAL_FEN, // fenAtPly[7]: position right before ply 8's move
+      FULL_MATERIAL_FEN, // fenAtPly[8]: unused for this check
+      WHITE_QUEEN_GONE_FEN, // fenAtPly[9]: after the recapture, White's queen is gone
+    ]
+
+    const { coachedMoves } = coachGame(moves, evals, fenAtPly)
+    expect(coachedMoves[8].tag).toBe('brilliant')
+  })
+
+  it('falls back to non-brilliant tagging when fenAtPly is omitted', () => {
+    const moves = [...Array(8).fill('e4'), 'Qxh7', 'Kxh7']
+    const evals = evalSeq([...Array(8).fill(20), 25, 25])
+    evals[7] = { evalCp: 20, bestMove: 'Qxh7' }
+
+    const { coachedMoves } = coachGame(moves, evals)
+    expect(coachedMoves[8].tag).toBe('best')
   })
 })

@@ -14,7 +14,9 @@ const TAG_CLASS: Record<string, string> = {
   mistake: 'tag-mistake',
   inaccuracy: 'tag-inaccuracy',
   good: 'tag-good',
+  excellent: 'tag-excellent',
   best: 'tag-best',
+  brilliant: 'tag-brilliant',
   book: 'tag-book',
 }
 

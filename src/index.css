@@ -27,8 +27,10 @@
   --color-tag-blunder: #c0392b;
   --color-tag-mistake: #d35400;
   --color-tag-inaccuracy: #a9760b;
-  --color-tag-good: #2f8558;
-  --color-tag-best: #2f8558;
+  --color-tag-good: #4c8a4a;
+  --color-tag-excellent: #2f8558;
+  --color-tag-best: #217a45;
+  --color-tag-brilliant: #0d8a82;
   --color-tag-book: var(--color-text-muted);
 
   --color-hint: #b8860b;
@@ -75,8 +77,10 @@
     --color-tag-blunder: #ef7b6b;
     --color-tag-mistake: #f0975a;
     --color-tag-inaccuracy: #dcb14f;
-    --color-tag-good: #6fcf97;
-    --color-tag-best: #6fcf97;
+    --color-tag-good: #8fdcae;
+    --color-tag-excellent: #6fcf97;
+    --color-tag-best: #52c17f;
+    --color-tag-brilliant: #4dd8ce;
     --color-tag-book: var(--color-text-muted);
 
     --color-hint: #dcb14f;

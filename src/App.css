@@ -420,7 +420,10 @@
 .tag-blunder { color: var(--color-tag-blunder); font-weight: bold; }
 .tag-mistake { color: var(--color-tag-mistake); }
 .tag-inaccuracy { color: var(--color-tag-inaccuracy); }
-.tag-good, .tag-best { color: var(--color-tag-good); }
+.tag-good { color: var(--color-tag-good); }
+.tag-excellent { color: var(--color-tag-excellent); }
+.tag-best { color: var(--color-tag-best); }
+.tag-brilliant { color: var(--color-tag-brilliant); font-weight: bold; }
 .tag-book { color: inherit; }
 
 .coaching-panel {

@@ -12,6 +12,36 @@ Overall guiding goal: emulate Chess.com's analysis functionality/UX.
 
 ### Ideas (not sized/scoped yet)
 
+#### Show the actual opening name, not just "book move"
+Right now the app tags the first `BOOK_PLY_COUNT` (8) plies as `'book'` with zero context
+(`coachingEngine.ts`) — no opening name is parsed or displayed anywhere (confirmed: no ECO/opening
+field exists in `types.ts` or anywhere in the fetch/parse pipeline). Wants the actual opening name
+(e.g. "Italian Game", "Caro-Kann Defense") surfaced somewhere near the book moves. Two ways to get
+the name:
+- Chess.com's game API response includes a `pgn` field whose headers often have an `[ECO "..."]`
+  code and sometimes `[ECOUrl "..."]` (which embeds a human-readable slug) — cheapest option if
+  present consistently, just needs PGN header parsing.
+- Otherwise, bundle a local ECO-code → opening-name lookup table (e.g. from the public `chess-openings`
+  TSV dataset) and classify from the position/move-sequence reached after book-move plies.
+- Display: likely a small label near the top of the move list or above the board once book moves
+  are detected, rather than per-move.
+
+#### Show best-move and brilliant-move counts alongside blunders/mistakes/inaccuracies
+`buildGameSummary()` in `coachingEngine.ts` currently counts and surfaces only `blunders`,
+`mistakes`, and `inaccuracies` in `summaryText`. Wants counts for `best` (and once the tier-
+expansion item above lands, `excellent`/`brilliant`) added the same way — filter `coachedMoves`
+by tag, add to the returned summary object, and fold into `summaryText`. Small/isolated change,
+doesn't depend on the other items landing first (works with the current tag set, just extend
+when new tags exist too).
+
+#### Brainstorm later: analytics / Elo-style rating display on the page
+Open-ended, explicitly deferred — workshop the approach later rather than scoping now. Rough
+shape discussed: some kind of aggregate rating or performance indicator (accuracy trend over
+games, an Elo-like number, or some other visual summary) shown somewhere on the page, distinct
+from Chess.com's own rating. No decisions yet on: what metric, computed from how much history,
+where it lives in the UI, or whether it's per-game or trending across games. Revisit once the
+badge/tier and opening-name items above are settled.
+
 #### Lichess support alongside Chess.com (type in a Lichess username too)
 Idea for later: let the search accept a Lichess username and fetch/analyze that player's games
 the same way, instead of only Chess.com. Scoped out at a high level already — looked doable
@@ -45,6 +75,60 @@ off parsed PGN, not the platform:
 _(none yet)_
 
 ## Done
+
+### More move-quality tiers (excellent, brilliant) + color the destination square by quality
+Extended `MoveTag` (`src/types.ts`) with `excellent` and `brilliant`. `tagForLoss()`
+(`src/lib/coachingEngine.ts`) now splits the old `good` bucket into `good` (20-49cp loss) and
+`excellent` (<20cp loss, not the literal engine pick), and tags a move `brilliant` instead of
+`best`/`excellent` when it also sacrifices material and the sac holds. Sacrifice detection is a
+new `isMaterialSacrifice()` (`src/lib/material.ts`, standard piece values from a FEN's board
+field) comparing the mover's material right before their move to two plies later (after the
+actual next move played in the game, standing in for "the opponent's reply") — a queen sac's
+material deficit only shows up once the recapture is on the board, not at the sac move itself.
+`coachMove`/`coachGame` gained optional `fenBefore`/`fenAfterReply` (`coachGame` threads
+`parsed.fenAtPly` through automatically); omitting them just means a move is never tagged
+`brilliant`, everything else still works, which is what happens for on-the-fly variation-move
+coaching (no "reply" exists yet for a move that was just played into a hypothetical line).
+
+Also colored the destination square by move quality (`Board.tsx`'s new `BADGE_SQUARE_COLORS`,
+merged into `customSquareStyles` alongside the existing badge-icon `backgroundImage`), not just
+the badge icon — mirrors Chess.com. Checkmate's red still wins if it coincides with a badge
+square (reordered so `checkmateSquare` styling applies last).
+
+New badge icons for `excellent` (green thumbs-up) and `brilliant` (teal "!!") in
+`public/badges/excellent.png`/`brilliant.png` — same Chess.com badge art basis as the other six.
+- **Area:** move tagging (`src/lib/coachingEngine.ts`, new `src/lib/material.ts`), board
+  (`src/components/Board.tsx`), theming (`src/index.css`, `src/App.css`,
+  `src/components/MoveList.tsx`)
+
+### Brilliant now also requires the sacrifice to not be forced (a real alternative existed)
+A sacrifice alone wasn't a high enough bar — a move that's technically the engine's only good
+option isn't "brilliant" the way a sac chosen from among several decent moves is. Added
+`hadComparableAlternative()` (`coachingEngine.ts`): a move is only `brilliant` now if it's a
+sacrifice (as before) AND the position before it had a real second-best option — either a forced
+mate was already on the board (`prevEval.mate` set; finding the precise winning sac in a mating
+attack IS the brilliancy case) or the engine's second-best line was close enough to the best one.
+Getting the second-best line required teaching the engine layer about it: `StockfishEngine` now
+sends `setoption name MultiPV value 2` once at startup so every search reports its top *two*
+lines, not just one; `parseUciLines` (`stockfishEngine.ts`) parses the `multipv 2` line's cp score
+separately, and `EvalResult` gained `secondBestEvalCp` (White-perspective, same as `evalCp`)
+carrying it through. Missing second-line data (too few legal moves for a real alternative, or the
+engine didn't report one) is treated as "no alternative" — conservatively not brilliant, since
+that absence itself is usually a sign the move was forced.
+
+**Tightened afterward** — a flat cp gap doesn't behave consistently across the eval range, since
+centipawns don't map linearly onto practical winning chances (a 150cp gap near equality is a real
+difference; the same gap between two already-crushing lines is noise). `cpToWinPercent()` now
+converts both lines through the standard logistic cp→win% curve (same one Lichess uses for its
+accuracy stat) before comparing, with the gap threshold expressed in win-probability points
+(`FORCED_ALTERNATIVE_WIN_PCT_GAP = 10`) instead of raw cp. Also added a blowout guard
+(`BLOWOUT_WIN_PCT_MARGIN = 45`): outside roughly a 5%-95% win-probability window for whoever's
+moving, a sacrifice never counts as brilliant regardless of the alternative gap — giving up
+material in an already-decided position isn't a meaningful risk, which a flat cp gap alone
+couldn't express. The mate carve-out is exempt from the blowout guard (forced mates are inherently
+"decided" by definition — that's not disqualifying there).
+- **Area:** engine (`src/lib/stockfishEngine.ts`), move tagging (`src/lib/coachingEngine.ts`),
+  types (`src/types.ts`)
 
 ### On-board move-quality icons (Chess.com-style badges), not just text
 Went with Chess.com's own badge art (used with permission, same basis as the move-sound MP3s),

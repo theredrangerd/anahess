@@ -27,9 +27,19 @@ export interface EvalResult {
    * positive = White mates in N, negative = Black mates in N.
    */
   mate?: number
+  /**
+   * The second-best line's eval (White-perspective, same units as evalCp),
+   * from the engine's MultiPV 2 output. Undefined when the position had
+   * fewer than two real candidate moves, or no multipv-2 line was reported
+   * (e.g. the second line only had a mate score). coachingEngine.ts uses
+   * the gap between evalCp and this to tell a genuine sacrifice-among-good-
+   * options ('brilliant') apart from a move that merely looked flashy but
+   * was actually the only real option (forced).
+   */
+  secondBestEvalCp?: number
 }
 
-export type MoveTag = 'book' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
+export type MoveTag = 'book' | 'brilliant' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
 export interface CoachedMove {
   ply: number

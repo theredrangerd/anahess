@@ -46,6 +46,42 @@ describe('parseUciLines', () => {
     ])
     expect(result.mate).toBe(2)
   })
+
+  it('extracts the multipv-2 line\'s cp score separately from the best line', () => {
+    const result = parseUciLines([
+      'info depth 12 multipv 1 score cp 35 pv e2e4',
+      'info depth 12 multipv 2 score cp 10 pv d2d4',
+      'bestmove e2e4',
+    ])
+    expect(result.evalCp).toBe(35)
+    expect(result.secondEvalCp).toBe(10)
+  })
+
+  it('keeps the deepest multipv-2 score as later, deeper info lines arrive', () => {
+    const result = parseUciLines([
+      'info depth 6 multipv 1 score cp 30 pv e2e4',
+      'info depth 6 multipv 2 score cp 5 pv d2d4',
+      'info depth 12 multipv 1 score cp 35 pv e2e4',
+      'info depth 12 multipv 2 score cp 12 pv d2d4',
+      'bestmove e2e4',
+    ])
+    expect(result.evalCp).toBe(35)
+    expect(result.secondEvalCp).toBe(12)
+  })
+
+  it('leaves secondEvalCp undefined when no multipv-2 line is present', () => {
+    const result = parseUciLines(['info depth 12 score cp 35 pv e2e4', 'bestmove e2e4'])
+    expect(result.secondEvalCp).toBeUndefined()
+  })
+
+  it('leaves secondEvalCp undefined when the multipv-2 line only reports a mate score', () => {
+    const result = parseUciLines([
+      'info depth 12 multipv 1 score cp 35 pv e2e4',
+      'info depth 12 multipv 2 score mate 4 pv d2d4',
+      'bestmove e2e4',
+    ])
+    expect(result.secondEvalCp).toBeUndefined()
+  })
 })
 
 describe('normalizeToWhitePerspective', () => {
@@ -170,17 +206,19 @@ describe('StockfishEngine.evaluateFen', () => {
     }
     postMessage(command: string): void {
       if (!command.startsWith('go depth')) return
-      const event = { data: 'info depth 10 score cp 35 pv e2e4' } as MessageEvent
+      const bestLine = { data: 'info depth 10 multipv 1 score cp 35 pv e2e4' } as MessageEvent
+      const secondLine = { data: 'info depth 10 multipv 2 score cp 10 pv d2d4' } as MessageEvent
       const bestmoveEvent = { data: 'bestmove e2e4' } as MessageEvent
       queueMicrotask(() => {
-        this.listeners.forEach((l) => l(event))
+        this.listeners.forEach((l) => l(bestLine))
+        this.listeners.forEach((l) => l(secondLine))
         this.listeners.forEach((l) => l(bestmoveEvent))
       })
     }
     terminate(): void {}
   }
 
-  it('evaluates a single position and returns a White-relative EvalResult', async () => {
+  it('evaluates a single position and returns a White-relative EvalResult, including the second-best line', async () => {
     const originalWorker = globalThis.Worker
     // @ts-expect-error -- test stub, only implements what StockfishEngine uses
     globalThis.Worker = RespondingFakeWorker
@@ -192,6 +230,25 @@ describe('StockfishEngine.evaluateFen', () => {
 
       expect(result.evalCp).toBe(35)
       expect(result.bestMove).toBe('e4')
+      expect(result.secondBestEvalCp).toBe(10)
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+
+  it('flips secondBestEvalCp to White perspective for a Black-to-move position, same as evalCp', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RespondingFakeWorker
+
+    try {
+      const engine = new StockfishEngine()
+      const blackToMoveFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'
+      const result = await engine.evaluateFen(blackToMoveFen, 10)
+
+      // Raw UCI scores (35, 10) are Black-relative here, so White-relative flips both.
+      expect(result.evalCp).toBe(-35)
+      expect(result.secondBestEvalCp).toBe(-10)
     } finally {
       globalThis.Worker = originalWorker
     }
@@ -253,14 +310,21 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
 
       await flushMicrotasks()
       // Only fen1's commands should have reached the worker so far — fen2's
-      // must wait for fen1's search to finish, not interleave with it.
-      expect(worker.sentCommands).toEqual([`position fen ${fen1}`, 'go depth 10'])
+      // must wait for fen1's search to finish, not interleave with it. The
+      // leading setoption is sent once up front (see constructor), ahead of
+      // any position/go.
+      expect(worker.sentCommands).toEqual([
+        'setoption name MultiPV value 2',
+        `position fen ${fen1}`,
+        'go depth 10',
+      ])
 
       worker.resolveNext()
       await p1
 
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
+        'setoption name MultiPV value 2',
         `position fen ${fen1}`,
         'go depth 10',
         `position fen ${fen2}`,
@@ -297,13 +361,18 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       const urgent = engine.evaluateFenPriority(fenUrgent, 10)
 
       await flushMicrotasks()
-      expect(worker.sentCommands).toEqual([`position fen ${fenBackground1}`, 'go depth 10'])
+      expect(worker.sentCommands).toEqual([
+        'setoption name MultiPV value 2',
+        `position fen ${fenBackground1}`,
+        'go depth 10',
+      ])
 
       // fenBackground1 finishes -> the priority request should run NEXT,
       // ahead of fenBackground2 even though fenBackground2 was queued first.
       worker.resolveNext()
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
+        'setoption name MultiPV value 2',
         `position fen ${fenBackground1}`,
         'go depth 10',
         `position fen ${fenUrgent}`,
@@ -314,6 +383,7 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       await urgent
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
+        'setoption name MultiPV value 2',
         `position fen ${fenBackground1}`,
         'go depth 10',
         `position fen ${fenUrgent}`,

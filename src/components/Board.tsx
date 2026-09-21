@@ -25,17 +25,31 @@ const HIGHLIGHT_SQUARE = 'rgba(224, 117, 79, 0.55)' // --color-accent, transluce
 const CHECKMATE_SQUARE = 'rgba(196, 46, 46, 0.65)' // distinct red, doesn't collide with the accent-colored highlight
 
 // Chess.com's own move-quality badge icons (used with permission — same
-// basis as the move-sound assets in public/sounds/). 'brilliant'/'great'/
-// 'excellent'/'miss' aren't produced by coachingEngine.ts today, so those
-// icons aren't wired in even though a couple of unused ones were supplied
-// alongside these.
+// basis as the move-sound assets in public/sounds/). 'great'/'miss' still
+// aren't produced by coachingEngine.ts, so no icon is wired up for them yet.
 const BADGE_ICONS: Partial<Record<MoveTag, string>> = {
+  brilliant: '/badges/brilliant.png',
   best: '/badges/best.png',
+  excellent: '/badges/excellent.png',
   good: '/badges/good.png',
   book: '/badges/book.png',
   inaccuracy: '/badges/inaccuracy.png',
   mistake: '/badges/mistake.png',
   blunder: '/badges/blunder.png',
+}
+
+// Chess.com also tints the destination square itself by move quality, not
+// just the badge icon — this mirrors that. Translucent so the underlying
+// light/dark square pattern still reads through.
+const BADGE_SQUARE_COLORS: Partial<Record<MoveTag, string>> = {
+  brilliant: 'rgba(27, 175, 166, 0.55)', // teal, matches the brilliant badge
+  best: 'rgba(87, 172, 86, 0.55)', // bright green
+  excellent: 'rgba(129, 182, 76, 0.5)', // slightly softer green
+  good: 'rgba(158, 176, 92, 0.4)', // muted yellow-green
+  book: 'rgba(163, 130, 96, 0.5)', // brown
+  inaccuracy: 'rgba(230, 181, 62, 0.5)', // amber
+  mistake: 'rgba(230, 126, 34, 0.5)', // orange
+  blunder: 'rgba(211, 47, 47, 0.55)', // red
 }
 
 export function Board({
@@ -52,19 +66,26 @@ export function Board({
   if (highlightSquare) {
     squareStyles[highlightSquare] = { ...squareStyles[highlightSquare], backgroundColor: HIGHLIGHT_SQUARE }
   }
-  // Checkmate wins the square's background if it happens to coincide with highlightSquare.
-  if (checkmateSquare) {
-    squareStyles[checkmateSquare] = { ...squareStyles[checkmateSquare], backgroundColor: CHECKMATE_SQUARE }
-  }
   const badgeIcon = badgeTag && BADGE_ICONS[badgeTag]
-  if (badgeSquare && badgeIcon) {
+  const badgeColor = badgeTag && BADGE_SQUARE_COLORS[badgeTag]
+  if (badgeSquare && (badgeIcon || badgeColor)) {
     squareStyles[badgeSquare] = {
       ...squareStyles[badgeSquare],
-      backgroundImage: `url(${badgeIcon})`,
-      backgroundSize: '42%',
-      backgroundPosition: 'top right',
-      backgroundRepeat: 'no-repeat',
+      ...(badgeColor ? { backgroundColor: badgeColor } : {}),
+      ...(badgeIcon
+        ? {
+            backgroundImage: `url(${badgeIcon})`,
+            backgroundSize: '42%',
+            backgroundPosition: 'top right',
+            backgroundRepeat: 'no-repeat',
+          }
+        : {}),
     }
+  }
+  // Checkmate wins the square's background if it happens to coincide with
+  // highlightSquare or badgeSquare — applied last so it always overwrites.
+  if (checkmateSquare) {
+    squareStyles[checkmateSquare] = { ...squareStyles[checkmateSquare], backgroundColor: CHECKMATE_SQUARE }
   }
 
   return (

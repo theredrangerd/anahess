@@ -36,24 +36,42 @@ export function uciToSan(fen: string, uciMove: string): string {
  * waiting for a `bestmove` response). Extracted out of `evaluateFen` so the
  * real production parsing logic is directly unit-testable without a worker.
  */
-export function parseUciLines(lines: string[]): { evalCp: number; bestMove: string; mate?: number } {
+export function parseUciLines(lines: string[]): {
+  evalCp: number
+  bestMove: string
+  mate?: number
+  /** The multipv-2 line's cp score, if the engine reported one (see EvalResult.secondBestEvalCp). */
+  secondEvalCp?: number
+} {
   let evalCp = 0
   let mate: number | undefined
+  let secondEvalCp: number | undefined
   for (const line of lines) {
+    // `info` lines with no `multipv` field are the (single) best line, same
+    // as multipv 1 — matches every pre-MultiPV line already handled here.
+    const multipvMatch = line.match(/\bmultipv (\d+)/)
+    const multipvIndex = multipvMatch ? Number(multipvMatch[1]) : 1
     const cpMatch = line.match(/score cp (-?\d+)/)
     const mateMatch = line.match(/score mate (-?\d+)/)
-    if (cpMatch) {
-      evalCp = Number(cpMatch[1])
-      // The last `info` line's score type wins: a cp score seen after an
-      // earlier (shallower) mate score must clear that stale mate value,
-      // mirroring how evalCp is simply overwritten.
-      mate = undefined
+    if (multipvIndex === 1) {
+      if (cpMatch) {
+        evalCp = Number(cpMatch[1])
+        // The last `info` line's score type wins: a cp score seen after an
+        // earlier (shallower) mate score must clear that stale mate value,
+        // mirroring how evalCp is simply overwritten.
+        mate = undefined
+      }
+      if (mateMatch) mate = Number(mateMatch[1])
+    } else if (multipvIndex === 2 && cpMatch) {
+      // Only cp scores are tracked for the second line, not mate scores —
+      // a second line that's itself a forced mate is rare and left as
+      // "no comparable-alternative data" rather than modeled precisely.
+      secondEvalCp = Number(cpMatch[1])
     }
-    if (mateMatch) mate = Number(mateMatch[1])
   }
   const bestLine = lines.find((l) => l.startsWith('bestmove'))
   const bestMove = bestLine?.split(' ')[1] ?? ''
-  return { evalCp, bestMove, mate }
+  return { evalCp, bestMove, mate, secondEvalCp }
 }
 
 /**
@@ -156,6 +174,13 @@ export class StockfishEngine {
         this.pendingReject?.(new Error('Stockfish worker error'))
         this.pendingReject = null
       }
+      // MultiPV 2 so every search also reports the second-best line's eval —
+      // coachingEngine.ts uses the gap between the top two lines to tell a
+      // genuine sacrifice-among-good-options ('brilliant') apart from a
+      // flashy-looking move that was actually forced (see
+      // EvalResult.secondBestEvalCp). Set once, up front, rather than per
+      // search — cheap engine-wide option, no need to repeat it.
+      this.worker.postMessage('setoption name MultiPV value 2')
     } catch {
       this.loadFailed = true
     }
@@ -233,12 +258,19 @@ export class StockfishEngine {
     this.worker.postMessage(`position fen ${fen}`)
     const lines = await this.send(`go depth ${depth}`, (line) => line.startsWith('bestmove'))
 
-    const { evalCp: rawCp, bestMove: uciBestMove, mate: rawMate } = parseUciLines(lines)
+    const {
+      evalCp: rawCp,
+      bestMove: uciBestMove,
+      mate: rawMate,
+      secondEvalCp: rawSecondCp,
+    } = parseUciLines(lines)
     const bestMove = uciBestMove ? uciToSan(fen, uciBestMove) : ''
     // UCI scores are side-to-move relative; EvalResult is White-relative.
     const { evalCp, mate } = normalizeToWhitePerspective(fen, { evalCp: rawCp, mate: rawMate })
+    const secondBestEvalCp =
+      rawSecondCp !== undefined ? normalizeToWhitePerspective(fen, { evalCp: rawSecondCp }).evalCp : undefined
 
-    return { evalCp, bestMove, mate }
+    return { evalCp, bestMove, mate, secondBestEvalCp }
   }
 
   /** Analyzes each FEN in order, emitting progress after each ply. */
