@@ -26,6 +26,7 @@ import { loadSavedGame, saveGame, loadGameSummaries } from './lib/gamePersistenc
 import { getCountryFlag } from './lib/countryLookup'
 import { getFavoriteIds, setFavorite } from './lib/favorites'
 import { parseDeepLinkParams, findGameById } from './lib/deepLink'
+import { identifyOpening } from './lib/openings'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
@@ -519,6 +520,16 @@ export default function App() {
     [tree, currentNodeId]
   )
 
+  // Opening name is a pure function of the mainline SAN sequence — no
+  // engine needed, so it's available immediately, before/without analysis.
+  const opening = useMemo(() => {
+    if (!tree) return undefined
+    const mainlineSan = getMainlinePath(tree)
+      .map((node) => node.san)
+      .filter((san): san is string => san !== null)
+    return identifyOpening(mainlineSan)
+  }, [tree])
+
   const selectedGame = selectedIndex !== null ? games[selectedIndex] : null
   const boardOrientation: 'white' | 'black' = selectedGame ? playerColor(selectedGame, username.trim()) : 'white'
   const selectedGameOutcome = selectedGame ? outcomeForPlayer(selectedGame, username.trim()) : null
@@ -559,6 +570,7 @@ export default function App() {
                 </span>
               )}
             </div>
+            {opening && <p className="game-opening">{opening.name}</p>}
             <p className="game-termination">{describeTermination(games[selectedIndex])}</p>
             <div className="game-view">
               <div className="board-column">
