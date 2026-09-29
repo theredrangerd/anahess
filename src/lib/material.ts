@@ -1,9 +1,9 @@
 // src/lib/material.ts
 // Standard-value material counting from a FEN, used by coachingEngine.ts to
-// detect "brilliant" sacrifices — a move that gives up material yet the
-// position holds, which raw centipawn-loss bucketing alone can't tell apart
-// from a plain blunder (both show as "engine liked this move" from eval
-// alone; the difference is the mover deliberately gave up material for it).
+// tell a "brilliant" sacrifice (material given up, position holds, a real
+// alternative existed) apart from a "blunder" (material given up for
+// nothing) — both cases start from the same signal, a real material drop
+// between the position right before the move and two plies later.
 
 const PIECE_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
 

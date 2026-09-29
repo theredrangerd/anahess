@@ -38,9 +38,16 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
   ],
 }
 
-function tagForLoss(loss: number, isBestMove: boolean, isBrilliant: boolean): MoveTag {
+// 'blunder' is reserved for an ACTIVE mistake — the mover left a piece just
+// hanging (material actually dropped, per hangsMaterial/isMaterialSacrifice),
+// not merely "the eval swung by a lot". A big centipawn swing on its own is
+// extremely common even in solid play (missing a quiet positional idea,
+// letting a plan slip) and doesn't mean anything was concretely given away;
+// bucketing that as 'blunder' overloads the word and makes it fire on nearly
+// every game. Without a hung piece, even a huge swing tops out at 'mistake'.
+function tagForLoss(loss: number, isBestMove: boolean, isBrilliant: boolean, hangsMaterial: boolean): MoveTag {
   if (isBestMove) return isBrilliant ? 'brilliant' : 'best'
-  if (loss >= 300) return 'blunder'
+  if (hangsMaterial) return 'blunder'
   if (loss >= 100) return 'mistake'
   if (loss >= 50) return 'inaccuracy'
   if (loss >= 20) return 'good'
@@ -69,8 +76,11 @@ function moverWinPercent(evalCp: number, whiteToMove: boolean): number {
 // Below this many percentage points of win probability, two lines count as
 // "comparably good" — a real alternative existed. (Replaces a naive flat cp
 // gap, which either over- or under-counted depending on how lopsided the
-// position already was — see cpToWinPercent's comment.)
-const FORCED_ALTERNATIVE_WIN_PCT_GAP = 10
+// position already was — see cpToWinPercent's comment.) Kept tight: a
+// "brilliant" tag should mean the second-best line was a genuine, close
+// alternative — not just "also decent" — otherwise it fires on any sacrifice
+// that happened to be slightly ahead of a mediocre second choice.
+const FORCED_ALTERNATIVE_WIN_PCT_GAP = 5
 
 // A sacrifice in an already-decided position isn't a meaningful risk — giving
 // up material when you're already winning 95%+ of the time (or lost that
@@ -79,7 +89,9 @@ const FORCED_ALTERNATIVE_WIN_PCT_GAP = 10
 // regardless of the win% gap to the second-best line (this is what actually
 // excludes "sac'd a piece while already +9" from getting tagged brilliant —
 // a flat cp gap alone couldn't distinguish that from a genuine toss-up).
-const BLOWOUT_WIN_PCT_MARGIN = 45
+// Kept narrow so "brilliant" stays reserved for genuinely balanced,
+// hard-to-read positions rather than any sac made while comfortably ahead.
+const BLOWOUT_WIN_PCT_MARGIN = 25
 
 /**
  * Did the position right before this move offer a real alternative to the
@@ -179,7 +191,11 @@ export function coachMove(
   // `mate` is White-perspective (see EvalResult). After White's move, a
   // negative mate means Black now has a forced mate; after Black's move, a
   // positive mate means White now has one. Either way the mover handed the
-  // opponent a forced mate -> blunder.
+  // opponent a forced mate. This no longer auto-tags 'blunder' on its own —
+  // a forced mate can come from a slow, cumulative slide with nothing
+  // concretely hanging on THIS move, which isn't the "active mistake" the
+  // blunder tag is for (see tagForLoss). It still feeds isBrilliant (a sac
+  // that gets you mated isn't brilliant) and the mate-in-N explanation text.
   const missedMate =
     currentEval.mate !== undefined &&
     ((whiteToMove && currentEval.mate < 0) || (!whiteToMove && currentEval.mate > 0))
@@ -187,9 +203,11 @@ export function coachMove(
   // advice for the opponent. The move the engine wanted played AT this ply
   // is the bestMove of the position BEFORE it: prevEval.
   const isBestMove = san === prevEval?.bestMove
-  const isSacrifice = !missedMate && isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
-  const isBrilliant = isSacrifice && hadComparableAlternative(prevEval, whiteToMove)
-  const tag: MoveTag = missedMate ? 'blunder' : tagForLoss(loss, isBestMove, isBrilliant)
+  // hangsMaterial is the "active mistake" signal blunder now requires: did
+  // the mover's own material position actually get worse, not just the eval?
+  const hangsMaterial = isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
+  const isBrilliant = hangsMaterial && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
+  const tag: MoveTag = tagForLoss(loss, isBestMove, isBrilliant, hangsMaterial)
 
   const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
   return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }

@@ -18,12 +18,36 @@ describe('coachGame', () => {
     }
   })
 
-  it('tags a ~300cp swing after book as a blunder (White move, eval drops)', () => {
+  it('tags a ~300cp swing with no material hanging as a mistake, not a blunder (no FEN data)', () => {
     // ply 8 is even -> White to move. Eval drops from +20 to -280 = 300cp loss for White.
     // Played move ('Nf3') differs from bestMove ('e4') so the loss-based bucketing applies.
+    // No fenBefore/fenAfterReply given -> hangsMaterial can't be established, so even a big
+    // swing tops out at 'mistake': 'blunder' is reserved for an actual hung piece.
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -280, -280])
     const { coachedMoves, summary } = coachGame(moves, evals)
+
+    expect(coachedMoves[8].tag).toBe('mistake')
+    expect(coachedMoves[8].explanation.length).toBeGreaterThan(0)
+    expect(summary.blunders).toBe(0)
+    expect(summary.mistakes).toBe(1)
+  })
+
+  it('tags a ~300cp swing as a blunder when the swing comes with an actual hung piece', () => {
+    // Same eval swing as above, but this time fenAtPly shows White's material dropping by a
+    // rook's worth between right before the move and two plies later (the opponent's reply) —
+    // a real hung piece, not just a bad-looking eval.
+    const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
+    const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
+    const evals = evalSeq([...Array(8).fill(20), -280, -280])
+    const fenAtPly = [
+      ...Array(7).fill(FULL_MATERIAL_FEN),
+      FULL_MATERIAL_FEN, // fenAtPly[7]: position right before ply 8's move
+      FULL_MATERIAL_FEN, // fenAtPly[8]: unused for this check
+      WHITE_ROOK_GONE_FEN, // fenAtPly[9]: after the reply, White's rook is gone
+    ]
+    const { coachedMoves, summary } = coachGame(moves, evals, fenAtPly)
 
     expect(coachedMoves[8].tag).toBe('blunder')
     expect(coachedMoves[8].explanation.length).toBeGreaterThan(0)
@@ -98,17 +122,19 @@ describe('coachGame', () => {
     expect(coachedMoves[8].tag).toBe('good')
   })
 
-  it('tags a Black move as a mistake/blunder when the eval rises after it (bad for Black)', () => {
+  it('tags a Black move as a mistake (not blunder, no material hanging) when the eval rises after it', () => {
     // ply 9 is odd -> Black to move. Eval rising in White's favor from +20 to +330 is a
     // 310cp loss for Black even though the White-perspective number went up. Played move
     // ('Nf3') differs from bestMove ('e4') so this exercises loss-based bucketing, not the
-    // best-move shortcut.
+    // best-move shortcut. No FEN data -> no hung piece established, so this tops out at
+    // 'mistake' rather than 'blunder'.
     const moves = [...Array(9).fill('e4'), 'Nf3']
     const evals = evalSeq([...Array(9).fill(20), 330])
     const { coachedMoves, summary } = coachGame(moves, evals)
 
-    expect(coachedMoves[9].tag).toBe('blunder')
-    expect(summary.blunders).toBe(1)
+    expect(coachedMoves[9].tag).toBe('mistake')
+    expect(summary.blunders).toBe(0)
+    expect(summary.mistakes).toBe(1)
   })
 
   it('tags a Black move as excellent (not penalized) when the eval drops after it (good for Black)', () => {
@@ -124,26 +150,45 @@ describe('coachGame', () => {
 
   // `mate` is White-perspective (see EvalResult). "You handed the opponent a
   // forced mate" is therefore mate < 0 after a White move and mate > 0 after a
-  // Black move — the direction depends on who just moved.
-  it('tags a White move as a blunder when it leaves Black a forced mate (mate < 0)', () => {
-    // ply 8 is even -> White just moved. evals[8] describes the position after it.
-    const moves = Array(10).fill('e4')
-    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), 25, 25])
-    evals[8] = { evalCp: 25, bestMove: 'e4', mate: -3 }
+  // Black move — the direction depends on who just moved. Handing over a
+  // forced mate no longer auto-tags 'blunder' by itself: that can come from a
+  // slow, cumulative slide with nothing concretely hanging on this exact
+  // move, which isn't the "active mistake" (a hung piece) 'blunder' is
+  // reserved for now. It's still judged by the normal loss buckets, and only
+  // escalates to 'blunder' when a piece is actually left hanging alongside it.
+  it('does not auto-tag a missed forced mate as a blunder when nothing is left hanging', () => {
+    // ply 8 is even -> White just moved, and now Black has forced mate (mate: -3).
+    // Played move ('Nf3') differs from bestMove so loss-based bucketing applies; the eval
+    // swing here (20 -> -130, 150cp loss) lands in the 'mistake' band, and with no FEN data
+    // to show a hung piece, it stays there instead of escalating to 'blunder'.
+    const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
+    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), -130, -130])
+    evals[8] = { evalCp: -130, bestMove: 'e4', mate: -3 }
     const { coachedMoves, summary } = coachGame(moves, evals)
 
-    expect(coachedMoves[8].tag).toBe('blunder')
-    expect(summary.blunders).toBe(1)
+    expect(coachedMoves[8].tag).toBe('mistake')
+    expect(coachedMoves[8].explanation).toContain('mate in 3')
+    expect(summary.blunders).toBe(0)
   })
 
-  it('tags a Black move as a blunder when it leaves White a forced mate (mate > 0)', () => {
-    // ply 9 is odd -> Black just moved.
-    const moves = Array(10).fill('e4')
-    const evals: EvalResult[] = evalSeq([...Array(9).fill(20), 25])
-    evals[9] = { evalCp: 25, bestMove: 'e4', mate: 3 }
-    const { coachedMoves, summary } = coachGame(moves, evals)
+  it('tags a missed forced mate as a blunder when a piece is also left hanging', () => {
+    // Same fixture as above, but fenAtPly now shows White's rook disappearing between right
+    // before the move and two plies later — an actual hung piece alongside the missed mate.
+    const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
+    const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
+    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), -130, -130])
+    evals[8] = { evalCp: -130, bestMove: 'e4', mate: -3 }
+    const fenAtPly = [
+      ...Array(7).fill(FULL_MATERIAL_FEN),
+      FULL_MATERIAL_FEN, // fenAtPly[7]: position right before ply 8's move
+      FULL_MATERIAL_FEN, // fenAtPly[8]: unused for this check
+      WHITE_ROOK_GONE_FEN, // fenAtPly[9]: after the reply, White's rook is gone
+    ]
+    const { coachedMoves, summary } = coachGame(moves, evals, fenAtPly)
 
-    expect(coachedMoves[9].tag).toBe('blunder')
+    expect(coachedMoves[8].tag).toBe('blunder')
+    expect(coachedMoves[8].explanation).toContain('mate in 3')
     expect(summary.blunders).toBe(1)
   })
 
@@ -175,8 +220,8 @@ describe('coachGame', () => {
     expect(new Set(bestExplanations).size).toBeGreaterThan(1)
   })
 
-  it('includes the approximate pawn loss in a blunder explanation', () => {
-    // Same fixture as the "~300cp swing" blunder test above: 300cp = 3.0 pawns.
+  it('includes the approximate pawn loss in a mistake explanation', () => {
+    // Same fixture as the "~300cp swing, no material hanging" mistake test above: 300cp = 3.0 pawns.
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -280, -280])
     const { coachedMoves } = coachGame(moves, evals)
@@ -184,23 +229,20 @@ describe('coachGame', () => {
     expect(coachedMoves[8].explanation).toContain('3.0')
   })
 
-  it('explains a missed-mate blunder in terms of the forced mate, not a raw (and here near-zero) pawn swing', () => {
-    // Same fixture as the "White move ... mate < 0" blunder test above — the
-    // eval swing itself is tiny (20 -> 25), so a pawns-lost phrasing here
-    // would misleadingly read as "about 0.0 pawns lost".
-    const moves = Array(10).fill('e4')
-    const evals: EvalResult[] = evalSeq([...Array(8).fill(20), 25, 25])
-    evals[8] = { evalCp: 25, bestMove: 'e4', mate: -3 }
-    const { coachedMoves } = coachGame(moves, evals)
-
-    expect(coachedMoves[8].explanation).toContain('mate in 3')
-    expect(coachedMoves[8].explanation).not.toContain('pawns lost')
-  })
-
   it('produces an encouraging summary mentioning blunder count', () => {
+    // Reuses the "blunder when a piece is also left hanging" fixture above so the summary
+    // reflects a real hung-piece blunder rather than a bare eval swing.
+    const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -280, -280])
-    const { summary } = coachGame(moves, evals)
+    const fenAtPly = [
+      ...Array(7).fill(FULL_MATERIAL_FEN),
+      FULL_MATERIAL_FEN,
+      FULL_MATERIAL_FEN,
+      WHITE_ROOK_GONE_FEN,
+    ]
+    const { summary } = coachGame(moves, evals, fenAtPly)
 
     expect(summary.summaryText).toMatch(/1 blunder/i)
   })
@@ -217,11 +259,13 @@ describe('coachMove', () => {
   })
 
   it('tags a post-book move against an explicit prevEval the same way coachGame would', () => {
+    // No fenBefore/fenAfterReply -> no hung piece established, so this 280cp swing tops
+    // out at 'mistake' rather than 'blunder' (see the material-hang blunder tests below).
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4' }
     const currentEval: EvalResult = { evalCp: -280, bestMove: 'e4' }
     const move = coachMove(8, 'Nf3', prevEval, currentEval)
 
-    expect(move.tag).toBe('blunder')
+    expect(move.tag).toBe('mistake')
     expect(move.explanation).toContain('3.0')
   })
 
@@ -308,14 +352,16 @@ describe('coachMove', () => {
     expect(move.tag).toBe('best')
   })
 
-  it('tags a sacrifice as brilliant when the raw cp gap is large but win% gap is not (deep in a winning position)', () => {
-    // evalCp 700, secondBestEvalCp 500 — a 200cp raw gap (over the old 150cp threshold, this
-    // would have failed as "forced"). But both lines are solidly winning (~92.9% vs ~86.3%),
-    // only a ~6.6-point real difference in practical winning chances — a genuine choice existed.
+  it('does not tag a sacrifice as brilliant deep in an already-winning position, even with a close second-best line', () => {
+    // evalCp 700, secondBestEvalCp 500 — both lines are solidly winning (~92.9% vs ~86.3% for
+    // the mover), only a ~6.6-point real gap in practical winning chances. The tightened
+    // BLOWOUT_WIN_PCT_MARGIN (25) now excludes this: at ~92.9% win probability the game is
+    // already comfortably decided, so a sac here isn't a meaningful risk worth calling
+    // "brilliant" — 'brilliant' is reserved for genuinely balanced, hard-to-read positions.
     const prevEval: EvalResult = { evalCp: 700, bestMove: 'Qxh7', secondBestEvalCp: 500 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
     const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
-    expect(move.tag).toBe('brilliant')
+    expect(move.tag).toBe('best')
   })
 })
 
