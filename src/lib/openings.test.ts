@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { identifyOpening } from './openings'
+import { identifyOpening, isKnownOpeningLine } from './openings'
 
 describe('identifyOpening', () => {
   it('returns undefined for an empty move list', () => {
@@ -50,5 +50,20 @@ describe('identifyOpening', () => {
     // Italian Game vs. Ruy Lopez share the first four plies.
     expect(identifyOpening(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'])?.name).toBe('Italian Game')
     expect(identifyOpening(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'])?.name).toBe('Ruy Lopez')
+  })
+})
+
+describe('isKnownOpeningLine', () => {
+  it('is true for any prefix of a named line, including the full line', () => {
+    expect(isKnownOpeningLine(['e4'])).toBe(true)
+    expect(isKnownOpeningLine(['e4', 'e5', 'Nf3', 'f5'])).toBe(true)
+  })
+
+  it('is false once the moves leave every named line', () => {
+    expect(isKnownOpeningLine(['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6'])).toBe(false)
+  })
+
+  it('is false for no moves', () => {
+    expect(isKnownOpeningLine([])).toBe(false)
   })
 })

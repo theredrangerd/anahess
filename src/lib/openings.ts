@@ -205,3 +205,13 @@ export function identifyOpening(moves: string[]): OpeningInfo | undefined {
 
   return best ? { name: best.name, eco: best.eco } : undefined
 }
+
+/**
+ * Whether `moves` (SAN from the start) is still inside one of the named
+ * lines above — a prefix of some entry, or the whole of one. Lets the
+ * coaching treat moves of a recognized (even dubious) opening as book.
+ */
+export function isKnownOpeningLine(moves: string[]): boolean {
+  if (moves.length === 0) return false
+  return BOOK.some((entry) => moves.length <= entry.moves.length && moves.every((san, i) => entry.moves[i] === san))
+}

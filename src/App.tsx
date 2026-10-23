@@ -26,7 +26,7 @@ import { loadSavedGame, saveGame, loadGameSummaries } from './lib/gamePersistenc
 import { getCountryFlag } from './lib/countryLookup'
 import { getFavoriteIds, setFavorite } from './lib/favorites'
 import { parseDeepLinkParams, findGameById } from './lib/deepLink'
-import { identifyOpening } from './lib/openings'
+import { identifyOpening, isKnownOpeningLine } from './lib/openings'
 import { UsernameForm } from './components/UsernameForm'
 import { GameList } from './components/GameList'
 import { Board } from './components/Board'
@@ -286,10 +286,13 @@ export default function App() {
         await engine.analyzeGame(parsed.fenAtPly, depth, (i, result) => {
           if (cancelled) return
           results[i] = result
-          const coached = coachMove(i, parsed.moves[i], results[i - 1], result, {
+          // The first move is judged against the starting position's eval.
+          const prevEval = i === 0 ? rootEval : results[i - 1]
+          const coached = coachMove(i, parsed.moves[i], prevEval, result, {
             before: parsed.fenAtPly[i - 1],
             after: parsed.fenAtPly[i],
             afterReply: parsed.fenAtPly[i + 1],
+            inKnownOpening: isKnownOpeningLine(parsed.moves.slice(0, i + 1)),
           })
           const nodeId = mainline[i].id
           setTree((prev) => {
@@ -299,7 +302,7 @@ export default function App() {
           })
         })
         if (cancelled) return
-        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly)
+        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly, rootEval)
         analysisRunningRef.current = false
         setSummary(s)
         setGameSummaries((prev) => ({ ...prev, [game.url]: s }))

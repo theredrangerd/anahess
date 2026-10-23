@@ -396,6 +396,45 @@ describe('coachGame', () => {
   })
 })
 
+describe('coachGame book window', () => {
+  // Real game + depth-16 evals: Scholar's mate. 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6?? 4.Qxf7#
+  const moves = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#']
+  const evals: EvalResult[] = [
+    { evalCp: 7, bestMove: 'e5' },
+    { evalCp: 13, bestMove: 'Nf3' },
+    { evalCp: 0, bestMove: 'Nf6' },
+    { evalCp: 22, bestMove: 'Nf3' },
+    { evalCp: -4, bestMove: 'Qf3' },
+    { evalCp: 0, bestMove: 'Qxf7#', mate: 1 },
+    { evalCp: CHECKMATE_CP, bestMove: '(none)', mate: 0 },
+  ]
+  const fenAtPly = [
+    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1',
+    'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2',
+    'rnbqkbnr/pppp1ppp/8/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR b KQkq - 1 2',
+    'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3',
+    'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3',
+    'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
+    'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4',
+  ]
+
+  it('judges a losing move inside the opening window instead of hiding it as book', () => {
+    const { coachedMoves, summary } = coachGame(moves, evals, fenAtPly)
+    expect(coachedMoves.slice(0, 5).map((m) => m.tag)).toEqual(['book', 'book', 'book', 'book', 'book'])
+    expect(coachedMoves[5].tag).toBe('blunder')
+    expect(coachedMoves[6].tag).toBe('best')
+    expect(summary.blunders).toBe(1)
+  })
+
+  it('keeps moves of a known named opening as book even when the engine dislikes them', () => {
+    // Latvian Gambit (1.e4 e5 2.Nf3 f5) is a recognized, if dubious, opening.
+    const latvian = ['e4', 'e5', 'Nf3', 'f5']
+    const latvianEvals = evalSeq([30, 30, 40, 200])
+    const { coachedMoves } = coachGame(latvian, latvianEvals)
+    expect(coachedMoves[3].tag).toBe('book')
+  })
+})
+
 describe('coachMove', () => {
   // Exercises the single-move entry point used to coach a variation move
   // as it's played, outside a full-game batch (see App.tsx's analyze-as-

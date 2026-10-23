@@ -3,8 +3,12 @@ import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
 import { Chess } from 'chess.js'
 import { isMaterialSacrifice, maxMaterialLossAlongLine } from './material'
+import { isKnownOpeningLine } from './openings'
 
 const BOOK_PLY_COUNT = 8
+// Within BOOK_PLY_COUNT, a move costing this many win% points or more (the
+// inaccuracy cutoff, see tagForLoss) is judged rather than called book.
+const BOOK_MAX_WIN_LOSS = 5
 
 const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
   brilliant: [
@@ -230,17 +234,19 @@ function buildSummary(coachedMoves: CoachedMove[], moves: string[], evals: EvalR
 }
 
 /**
- * FENs around a move. All optional: without them a move still gets tagged
+ * Context around a move. All optional: without it a move still gets tagged
  * from the evals alone, just without the board-based checks (hung material,
- * sacrifices, stalemate).
+ * sacrifices, stalemate) or named-opening book detection.
  */
-export interface MovePositions {
+export interface MoveContext {
   /** Right before the move. */
   before?: string
   /** Right after the move. */
   after?: string
   /** Two plies later — after the opponent's actual reply — if the game goes that far. */
   afterReply?: string
+  /** The game so far (including this move) is still within a named opening line. */
+  inKnownOpening?: boolean
 }
 
 function isStalemate(fen: string | undefined): boolean {
@@ -258,20 +264,18 @@ function isStalemate(fen: string | undefined): boolean {
  * move) and right after it (`currentEval`). Shared by `coachGame`'s batch
  * pass over a whole mainline and by on-the-fly coaching of a single
  * variation move as it's played (see `attachEval`'s caller in App.tsx).
- * First BOOK_PLY_COUNT plies are always tagged 'book' with no commentary.
+ * Unremarkable moves in the first BOOK_PLY_COUNT plies are tagged 'book'
+ * with no commentary (see the check in the body).
  */
 export function coachMove(
   ply: number,
   san: string,
   prevEval: EvalResult | undefined,
   currentEval: EvalResult,
-  /** Board positions around the move, when known — see MovePositions. */
-  positions: MovePositions = {}
+  /** Board positions and opening info around the move, when known — see MoveContext. */
+  context: MoveContext = {}
 ): CoachedMove {
-  const { before: fenBefore, after: fenAfter, afterReply: fenAfterReply } = positions
-  if (ply < BOOK_PLY_COUNT) {
-    return { ply, tag: 'book', explanation: '' }
-  }
+  const { before: fenBefore, after: fenAfter, afterReply: fenAfterReply } = context
 
   const whiteToMove = ply % 2 === 0
   const prevEvalCp = prevEval?.evalCp ?? 0
@@ -281,6 +285,16 @@ export function coachMove(
   const prevWhiteWin = prevEval ? whiteWinPercent(prevEval) : 50
   const whiteWinSwing = whiteWinPercent(currentEval) - prevWhiteWin
   const winLoss = whiteToMove ? -whiteWinSwing : whiteWinSwing
+
+  // Early moves are 'book' (no commentary) — but only while they're
+  // unremarkable. A move that costs real ground, or that starts/ends a
+  // forced mate, is judged like any other: otherwise the classic beginner
+  // disasters (Scholar's mate's ...Nf6??) hide inside the opening. Moves of
+  // a named opening stay book even if the engine dislikes them (gambits).
+  if (ply < BOOK_PLY_COUNT) {
+    const unremarkable = winLoss < BOOK_MAX_WIN_LOSS && currentEval.mate === undefined
+    if (context.inKnownOpening || unremarkable) return { ply, tag: 'book', explanation: '' }
+  }
   // `mate` is White-perspective (see EvalResult). After White's move, a
   // negative mate means Black now has a forced mate; after Black's move, a
   // positive mate means White now has one. Either way the mover handed the
@@ -336,13 +350,16 @@ export function coachMove(
 export function coachGame(
   moves: string[],
   evals: EvalResult[],
-  fenAtPly?: string[]
+  fenAtPly?: string[],
+  /** Eval of the starting position, if known — what the first move is judged against. */
+  rootEval?: EvalResult
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
   const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
-    coachMove(ply, san, evals[ply - 1], evals[ply], {
+    coachMove(ply, san, ply === 0 ? rootEval : evals[ply - 1], evals[ply], {
       before: fenAtPly?.[ply - 1],
       after: fenAtPly?.[ply],
       afterReply: fenAtPly?.[ply + 1],
+      inKnownOpening: isKnownOpeningLine(moves.slice(0, ply + 1)),
     })
   )
 
