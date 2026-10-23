@@ -110,6 +110,42 @@ describe('App — analyze-as-you-go', () => {
   })
 })
 
+describe('App — variation moves are judged from the right side', () => {
+  let originalWorker: typeof Worker
+
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/variation-side')])
+    originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RespondingFakeWorker
+  })
+
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  it("charges a White variation move's loss to White", async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+    await screen.findByText(/no notable blunders/i)
+
+    // From the final position (after 1...e5, White to move), play 2.d4.
+    fireEvent.click(screen.getByRole('button', { name: 'e5' }))
+    const onPieceDrop = lastChessboardProps.onPieceDrop as (from: string, to: string) => boolean
+    await act(async () => {
+      onPieceDrop('d2', 'd4')
+    })
+
+    // The fake scores +0.77 for the side to move: +0.77 before 2.d4, -0.77 after — a loss
+    // for White. Judged as if Black had moved, it would read as a gain and say nothing.
+    await waitFor(() => {
+      expect(document.querySelector('.move-explanation')?.textContent).toMatch(/about 1\.5 pawns lost/)
+    })
+  })
+})
+
 describe('App — progressive analysis', () => {
   // Answers only the first `answerFirst` searches straight away; every later
   // one is held until release() — simulating a batch analysis that's still
@@ -159,8 +195,8 @@ describe('App — progressive analysis', () => {
     globalThis.Worker = originalWorker
   })
 
-  async function openGame(url: string) {
-    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame(url)])
+  async function openGame(url: string, pgn?: string) {
+    vi.mocked(fetchRecentGames).mockResolvedValue([{ ...makeGame(url), ...(pgn ? { pgn } : {}) }])
     render(<App />)
     fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
     fireEvent.click(screen.getByRole('button', { name: /load games/i }))
@@ -184,6 +220,32 @@ describe('App — progressive analysis', () => {
       HoldingFakeWorker.release()
     })
     await screen.findByText(/no notable blunders/i)
+  })
+
+  it("judges a variation move against its parent's eval even when the batch hasn't reached the parent yet", async () => {
+    // Searches 1-2 (start position, 1.e4) answer; 1...e5 is held, so 2...Nc6 isn't analyzed
+    // yet when a new move is played from it.
+    await openGame('https://chess.com/game/progressive-unanalyzed-parent', '1. e4 e5 2. Nf3 Nc6 *')
+    await screen.findByText(/analyzing/i)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nc6' }))
+    const onPieceDrop = lastChessboardProps.onPieceDrop as (from: string, to: string) => boolean
+    await act(async () => {
+      onPieceDrop('f1', 'c4')
+    })
+
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        HoldingFakeWorker.release()
+      })
+    }
+    await waitFor(() => expect(screen.queryByText(/analyzing/i)).toBeNull())
+
+    // Every search scores +0.77 for the side to move: +0.77 before 3.Bc4 (White to move),
+    // -0.77 after it. Judged against the real parent eval that's ~1.5 pawns lost; against a
+    // missing one (treated as 0.00) it would read ~0.8.
+    fireEvent.click(screen.getByRole('button', { name: '3. Bc4' }))
+    await waitFor(() => expect(document.querySelector(".move-explanation")?.textContent).toMatch(/about 1\.5 pawns lost/))
   })
 
   it('keeps a variation played mid-analysis once the analysis finishes', async () => {

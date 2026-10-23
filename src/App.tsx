@@ -313,6 +313,9 @@ export default function App() {
           return prev
         })
       } catch {
+        // No complete analysis is coming, so stop holding back saves —
+        // variations played from here on should still persist.
+        analysisRunningRef.current = false
         if (!cancelled) setEngineUnavailable(true)
       }
     }
@@ -398,8 +401,18 @@ export default function App() {
     if (!engine || node.eval) return
 
     const depth = analysisDepthFor(isMobile())
+    // The parent already existed before this move was added, so the (possibly
+    // one-render-stale) treeRef has it.
+    const parent = treeRef.current?.nodes[parentId]
     let evalResult
+    // The move is judged against its parent's eval. If the batch analysis
+    // hasn't reached the parent yet (moves can be explored mid-analysis),
+    // evaluate it here — otherwise there's nothing to compare against.
+    // Searches are independent of each other (see runEvaluateFen), so this
+    // gives exactly what the batch will later attach to the parent anyway.
+    let fetchedParentEval: EvalResult | undefined
     try {
+      if (parent && !parent.eval) fetchedParentEval = await engine.evaluateFen(parent.fen, depth)
       evalResult = await engine.evaluateFen(node.fen, depth)
     } catch {
       return
@@ -411,10 +424,15 @@ export default function App() {
 
     setTree((prev) => {
       if (!prev || !prev.nodes[node.id]) return prev
-      const ply = getPath(prev, node.id).length - 1
-      const prevEval = prev.nodes[parentId]?.eval
+      // getPath includes the root, so the first move's path has length 2;
+      // coachMove counts that first move as ply 0 (White).
+      const ply = getPath(prev, node.id).length - 2
+      const prevEval = prev.nodes[parentId]?.eval ?? fetchedParentEval
       const withEval = attachEval(prev, node.id, evalResult)
-      const coached = coachMove(ply, node.san ?? '', prevEval, evalResult)
+      const coached = coachMove(ply, node.san ?? '', prevEval, evalResult, {
+        before: prev.nodes[parentId]?.fen,
+        after: node.fen,
+      })
       const withCoaching = attachCoaching(withEval, node.id, {
         tag: coached.tag,
         explanation: coached.explanation,

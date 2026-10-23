@@ -7,7 +7,11 @@
 import { getItem, setItem, STORES } from './db'
 import type { GameSummary, GameTree } from '../types'
 
-const SCHEMA_VERSION = 2
+// Bump whenever analysis or move tagging changes in a way that makes saved
+// results wrong — a mismatch re-analyzes the game. 3: depth 16, win%-based
+// tags, checkmate scoring, engine lines (EvalResult.pv) needed for hung-
+// material checks.
+const SCHEMA_VERSION = 3
 
 export interface SavedGame {
   schemaVersion: number

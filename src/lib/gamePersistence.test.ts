@@ -27,7 +27,7 @@ describe('gamePersistence', () => {
     await saveGame('https://chess.com/game/1', { pgn: '1. e4 *', tree, summary: null })
     const loaded = await loadSavedGame('https://chess.com/game/1')
     expect(loaded).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       pgn: '1. e4 *',
       tree,
       summary: null,
@@ -37,6 +37,18 @@ describe('gamePersistence', () => {
   it('treats a mismatched schema version as a cache miss', async () => {
     await setItem(STORES.GAMES, 'https://chess.com/game/1', {
       schemaVersion: 0,
+      pgn: '1. e4 *',
+      tree,
+      summary: null,
+    })
+    expect(await loadSavedGame('https://chess.com/game/1')).toBeNull()
+  })
+
+  it('re-analyzes a game saved under the old analysis (schema 2: depth 12, centipawn tags)', async () => {
+    // Its tags were computed by the old rules (e.g. a forced rook loss tagged a blunder),
+    // so serving it from the cache would keep showing them.
+    await setItem(STORES.GAMES, 'https://chess.com/game/1', {
+      schemaVersion: 2,
       pgn: '1. e4 *',
       tree,
       summary: null,
