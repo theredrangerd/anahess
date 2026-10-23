@@ -255,6 +255,57 @@ describe('StockfishEngine.evaluateFen', () => {
   })
 })
 
+describe('StockfishEngine.analyzeGame per-ply results', () => {
+  // Answers each `go depth` with a score equal to how many searches it has
+  // run so far, so the test can tell which ply's result is which.
+  class CountingFakeWorker {
+    private listeners: Array<(e: MessageEvent) => void> = []
+    private searches = 0
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      if (!command.startsWith('go depth')) return
+      this.searches += 1
+      const info = { data: `info depth 10 score cp ${this.searches} pv e2e4` } as MessageEvent
+      const bestmove = { data: 'bestmove e2e4' } as MessageEvent
+      queueMicrotask(() => {
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      })
+    }
+    terminate(): void {}
+  }
+
+  it('reports each ply to onResult as soon as it is analyzed, in order', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = CountingFakeWorker
+
+    try {
+      const engine = new StockfishEngine()
+      const whiteToMove = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      const seen: Array<[number, number]> = []
+      const results = await engine.analyzeGame([whiteToMove, whiteToMove, whiteToMove], 10, (index, result) => {
+        seen.push([index, result.evalCp])
+      })
+
+      expect(seen).toEqual([
+        [0, 1],
+        [1, 2],
+        [2, 3],
+      ])
+      expect(results.map((r) => r.evalCp)).toEqual([1, 2, 3])
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+})
+
 describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
   // Records every `position`/`go` command sent, and holds each `go depth`
   // response back until the test explicitly releases it (resolveNext) —

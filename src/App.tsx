@@ -34,7 +34,7 @@ import { EvalBar } from './components/EvalBar'
 import { MoveList } from './components/MoveList'
 import { MoveControls } from './components/MoveControls'
 import { CoachingPanel } from './components/CoachingPanel'
-import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress, MoveNode } from './types'
+import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress, MoveNode, EvalResult } from './types'
 
 const USERNAME_STORAGE_KEY = 'anahess.username'
 
@@ -77,6 +77,17 @@ export default function App() {
   // and the best-move/hint buttons can evaluate on demand. Terminated only
   // when switching games or unmounting (see the effect below).
   const engineRef = useRef<StockfishEngine | null>(null)
+
+  // True while a game's batch analysis is still running. Saving a
+  // half-analyzed game would make it load from the cache next time with no
+  // summary and never resume analysis, so mid-analysis edits (variations,
+  // best-move reveals) skip saving; the batch's own final save includes them.
+  const analysisRunningRef = useRef(false)
+
+  function persistGame(gameUrl: string, gamePgn: string, gameTree: GameTree, gameSummary: GameSummary | null) {
+    if (analysisRunningRef.current) return
+    void saveGame(gameUrl, { pgn: gamePgn, tree: gameTree, summary: gameSummary })
+  }
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => {})
@@ -253,31 +264,54 @@ export default function App() {
         setAnalysisProgress(progress)
       })
       const depth = analysisDepthFor(isMobile())
+      const mainline = getMainlinePath(initialTree)
+      // Filled in as each ply finishes; coaching ply i needs ply i-1's eval
+      // too, and the batch runs in order, so it's always there by then.
+      const results: EvalResult[] = []
+      analysisRunningRef.current = true
 
       try {
-        const results = await engine.analyzeGame(parsed.fenAtPly, depth)
-        if (cancelled) return
-        const { coachedMoves, summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly)
-        const mainline = getMainlinePath(initialTree)
-        let analyzedTree = initialTree
-        mainline.forEach((node, i) => {
-          analyzedTree = attachEval(analyzedTree, node.id, results[i])
-          analyzedTree = attachCoaching(analyzedTree, node.id, {
-            tag: coachedMoves[i].tag,
-            explanation: coachedMoves[i].explanation,
-          })
-        })
-        // The batch above only covers the played moves (`fenAtPly` is
+        // The batch below only covers the played moves (`fenAtPly` is
         // post-move positions), so the root — the starting position, before
-        // White's first move — never got an eval and the bar there always
-        // read "not yet analyzed". One extra on-demand eval fills it in.
+        // White's first move — needs its own eval. Done first so the bar is
+        // filled in from the moment the game opens.
         const rootEval = await engine.evaluateFen(STARTING_FEN, depth)
         if (cancelled) return
-        analyzedTree = attachEval(analyzedTree, initialTree.rootId, rootEval)
-        setTree(analyzedTree)
+        setTree((prev) => (prev ? attachEval(prev, initialTree.rootId, rootEval) : prev))
+
+        // Each ply's eval and coaching are attached the moment it's ready,
+        // so the opening can be reviewed while the rest is still analyzing.
+        // Functional updates throughout: the player may be adding variations
+        // to the tree in the meantime, and those must survive.
+        await engine.analyzeGame(parsed.fenAtPly, depth, (i, result) => {
+          if (cancelled) return
+          results[i] = result
+          const coached = coachMove(
+            i,
+            parsed.moves[i],
+            results[i - 1],
+            result,
+            parsed.fenAtPly[i - 1],
+            parsed.fenAtPly[i + 1]
+          )
+          const nodeId = mainline[i].id
+          setTree((prev) => {
+            if (!prev?.nodes[nodeId]) return prev
+            const withEval = attachEval(prev, nodeId, result)
+            return attachCoaching(withEval, nodeId, { tag: coached.tag, explanation: coached.explanation })
+          })
+        })
+        if (cancelled) return
+        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly)
+        analysisRunningRef.current = false
         setSummary(s)
         setGameSummaries((prev) => ({ ...prev, [game.url]: s }))
-        void saveGame(game.url, { pgn: game.pgn, tree: analyzedTree, summary: s })
+        // Saved only once complete (see analysisRunningRef), from the latest
+        // tree so any variations played during analysis are kept.
+        setTree((prev) => {
+          if (prev) void saveGame(game.url, { pgn: game.pgn, tree: prev, summary: s })
+          return prev
+        })
       } catch {
         if (!cancelled) setEngineUnavailable(true)
       }
@@ -287,6 +321,7 @@ export default function App() {
 
     return () => {
       cancelled = true
+      analysisRunningRef.current = false
       engine.terminate()
       if (engineRef.current === engine) engineRef.current = null
     }
@@ -384,7 +419,7 @@ export default function App() {
         tag: coached.tag,
         explanation: coached.explanation,
       })
-      void saveGame(gameUrl, { pgn: gamePgn, tree: withCoaching, summary })
+      persistGame(gameUrl, gamePgn, withCoaching, summary)
       return withCoaching
     })
   }
@@ -403,7 +438,7 @@ export default function App() {
     if (assets) playSounds(assets)
     const gameUrl = games[selectedIndex].url
     const gamePgn = games[selectedIndex].pgn
-    void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
+    persistGame(gameUrl, gamePgn, nextTree, summary)
     void analyzeVariationMove(nextTree.nodes[nodeId], currentNodeId, gameUrl, gamePgn)
     return true
   }
@@ -463,7 +498,7 @@ export default function App() {
       setHighlightSquare(attempt.from)
       const assets = soundAssetsForNode(nextTree, nodeId, boardOrientation)
       if (assets) playSounds(assets)
-      void saveGame(gameUrl, { pgn: gamePgn, tree: nextTree, summary })
+      persistGame(gameUrl, gamePgn, nextTree, summary)
       void analyzeVariationMove(nextTree.nodes[nodeId], referenceNode.id, gameUrl, gamePgn)
     } finally {
       setRevealingBestMove(false)

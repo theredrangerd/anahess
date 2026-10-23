@@ -110,6 +110,105 @@ describe('App — analyze-as-you-go', () => {
   })
 })
 
+describe('App — progressive analysis', () => {
+  // Answers only the first `answerFirst` searches straight away; every later
+  // one is held until release() — simulating a batch analysis that's still
+  // grinding through the rest of the game.
+  class HoldingFakeWorker {
+    static answerFirst = 2
+    static held: Array<() => void> = []
+    static release(): void {
+      const pending = HoldingFakeWorker.held
+      HoldingFakeWorker.held = []
+      pending.forEach((answer) => answer())
+    }
+    private listeners: Array<(e: MessageEvent) => void> = []
+    private searches = 0
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      if (!command.startsWith('go depth')) return
+      this.searches += 1
+      const answer = () => {
+        const info = { data: 'info depth 10 score cp 77 pv e2e4' } as MessageEvent
+        const bestmove = { data: 'bestmove e2e4' } as MessageEvent
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      }
+      if (this.searches <= HoldingFakeWorker.answerFirst) queueMicrotask(answer)
+      else HoldingFakeWorker.held.push(answer)
+    }
+    terminate(): void {}
+  }
+
+  let originalWorker: typeof Worker
+
+  beforeEach(() => {
+    originalWorker = globalThis.Worker
+    HoldingFakeWorker.held = []
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = HoldingFakeWorker
+  })
+
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  async function openGame(url: string) {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame(url)])
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+  }
+
+  it("shows an analyzed move's eval while later moves are still being analyzed", async () => {
+    // Search 1 is the starting position, search 2 is 1.e4; 1...e5 is held.
+    await openGame('https://chess.com/game/progressive-eval')
+    await screen.findByText(/analyzing/i)
+
+    fireEvent.click(screen.getByRole('button', { name: '1. e4' }))
+
+    // Black to move after 1.e4, so the raw +0.77 reads as -0.8 for White.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Evaluation: -0.8')).toBeTruthy()
+    })
+    expect(screen.getByText(/analyzing/i)).toBeTruthy()
+
+    await act(async () => {
+      HoldingFakeWorker.release()
+    })
+    await screen.findByText(/no notable blunders/i)
+  })
+
+  it('keeps a variation played mid-analysis once the analysis finishes', async () => {
+    await openGame('https://chess.com/game/progressive-variation')
+    await screen.findByText(/analyzing/i)
+
+    const onPieceDrop = lastChessboardProps.onPieceDrop as (from: string, to: string) => boolean
+    await act(async () => {
+      onPieceDrop('d2', 'd4')
+    })
+    expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
+
+    // Release the held mainline search, then the variation's own (queued behind it).
+    await act(async () => {
+      HoldingFakeWorker.release()
+    })
+    await act(async () => {
+      HoldingFakeWorker.release()
+    })
+    await screen.findByText(/no notable blunders/i)
+
+    expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
+  })
+})
+
 describe('App — Best move vs Hint buttons', () => {
   let originalWorker: typeof Worker
 

@@ -273,8 +273,16 @@ export class StockfishEngine {
     return { evalCp, bestMove, mate, secondBestEvalCp }
   }
 
-  /** Analyzes each FEN in order, emitting progress after each ply. */
-  async analyzeGame(fenAtPly: string[], depth: number): Promise<EvalResult[]> {
+  /**
+   * Analyzes each FEN in order, emitting progress after each ply. `onResult`
+   * hands over each ply's eval the moment it's ready, so callers can show
+   * the early moves while the rest of the game is still being analyzed.
+   */
+  async analyzeGame(
+    fenAtPly: string[],
+    depth: number,
+    onResult?: (index: number, result: EvalResult) => void
+  ): Promise<EvalResult[]> {
     if (this.loadFailed || !this.worker) {
       throw new Error('Stockfish engine unavailable')
     }
@@ -283,6 +291,7 @@ export class StockfishEngine {
     for (let i = 0; i < fenAtPly.length; i++) {
       const result = await this.evaluateFen(fenAtPly[i], depth)
       results.push(result)
+      onResult?.(i, result)
       this.progressCb?.({ completed: i + 1, total: fenAtPly.length })
     }
     return results
