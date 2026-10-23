@@ -86,66 +86,117 @@
   white-space: nowrap;
 }
 
+/* Board toolbar: everything that acts on the board sits directly under it,
+   inset by the eval bar's width so its edges line up with the board's own. */
+.board-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-left: calc(22px + 0.5rem);
+}
+
+/* The rail: navigation + sound as one walnut strip in the board's dark-wood
+   tone (the eval bar's constant color), so it reads as part of the board
+   rather than a row of loose buttons. Constant across light/dark like the
+   board itself. */
 .move-controls {
   display: flex;
-  justify-content: center;
-  gap: 0.4rem;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  background: var(--eval-bar-black);
+  border-radius: var(--radius);
 }
 
 .move-controls button {
-  font: inherit;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  background: var(--color-bg-elevated);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 0.4rem 0.6rem;
+  background: transparent;
+  color: var(--eval-bar-white);
+  border: none;
+  border-radius: calc(var(--radius) - 3px);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+/* Play is the rail's centerpiece — a touch wider and lit. */
+.move-controls .move-controls-play {
+  flex-grow: 1.4;
+  background: rgba(255, 250, 243, 0.12);
 }
 
 .move-controls button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-  color: var(--color-accent-text);
+  background: rgba(255, 250, 243, 0.18);
+}
+
+.move-controls button:active:not(:disabled) {
+  background: rgba(255, 250, 243, 0.26);
 }
 
 .move-controls button:disabled {
-  opacity: 0.4;
+  color: rgba(255, 250, 243, 0.3);
   cursor: default;
 }
 
+.move-controls button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.move-controls-divider {
+  flex: 0 0 1px;
+  margin: 0.55rem 0.2rem;
+  background: rgba(255, 250, 243, 0.2);
+}
+
+.move-controls .sound-toggle-button {
+  flex: 0 0 2.75rem;
+}
+
+.move-controls .sound-toggle-button[aria-pressed='true'] {
+  color: rgba(255, 250, 243, 0.5);
+}
+
+.icon {
+  flex: 0 0 auto;
+  display: block;
+}
+
+/* Hint and Best move are a matched pair — same size, same shape — told
+   apart by weight: Hint is the quiet nudge, Best move the filled answer. */
 .reveal-controls {
-  display: flex;
-  justify-content: center;
-  gap: 0.4rem;
-  margin-top: 0.4rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
 }
 
 .reveal-button {
+  height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius);
+  padding: 0 0.9rem;
   border: 1px solid transparent;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .reveal-button:disabled {
-  opacity: 0.4;
-  cursor: default;
+  opacity: 0.45;
+  cursor: progress;
 }
 
-/* Best move is the primary action (a definitive answer), so it takes the
-   app's solid accent fill; Hint is secondary (a nudge, not the answer) and
-   stays in the same quiet outline style as the move-controls/back buttons. */
-.best-move-button {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-}
-
-.best-move-button:hover:not(:disabled) {
-  background: var(--color-accent-text);
-  border-color: var(--color-accent-text);
+.reveal-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .hint-button {
@@ -154,15 +205,31 @@
   color: var(--color-text);
 }
 
-.hint-button:hover:not(:disabled) {
-  border-color: var(--color-accent);
+.hint-button .icon {
   color: var(--color-accent-text);
 }
 
-.sound-toggle-button {
-  padding: 0.4rem 0.6rem;
-  margin-right: auto;
-  font-weight: 400;
+.hint-button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.best-move-button {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+
+.best-move-button:hover:not(:disabled) {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .move-controls button,
+  .reveal-button {
+    transition: none;
+  }
 }
 
 .side-panels {

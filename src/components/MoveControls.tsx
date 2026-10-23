@@ -1,7 +1,8 @@
 // src/components/MoveControls.tsx
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { GameTree } from '../types'
 import { lastDescendant } from '../lib/moveNavigation'
+import { IconFirst, IconLast, IconNext, IconPause, IconPlay, IconPrev } from './icons'
 
 // Chess.com-style auto-play delay between moves.
 const PLAY_INTERVAL_MS = 800
@@ -10,6 +11,8 @@ interface MoveControlsProps {
   tree: GameTree
   currentNodeId: string
   onSelectNode: (nodeId: string) => void
+  /** Extra rail controls (e.g. the sound toggle), set off after a divider. */
+  trailing?: ReactNode
 }
 
 /**
@@ -18,7 +21,7 @@ interface MoveControlsProps {
  * the current line (mainline, or whichever variation `currentNodeId` is
  * on) until paused or the end is reached.
  */
-export function MoveControls({ tree, currentNodeId, onSelectNode }: MoveControlsProps) {
+export function MoveControls({ tree, currentNodeId, onSelectNode, trailing }: MoveControlsProps) {
   const [playing, setPlaying] = useState(false)
   const node = tree.nodes[currentNodeId]
   const atStart = node.parentId === null
@@ -57,22 +60,34 @@ export function MoveControls({ tree, currentNodeId, onSelectNode }: MoveControls
   }
 
   return (
-    <div className="move-controls">
-      <button onClick={jumpToStart} disabled={atStart} aria-label="Jump to start">
-        ⏮
+    <div className="move-controls" role="toolbar" aria-label="Move navigation">
+      <button onClick={jumpToStart} disabled={atStart} aria-label="Jump to start" title="Jump to start">
+        <IconFirst />
       </button>
-      <button onClick={stepBack} disabled={atStart} aria-label="Step back">
-        ◀
+      <button onClick={stepBack} disabled={atStart} aria-label="Step back" title="Step back (←)">
+        <IconPrev />
       </button>
-      <button onClick={() => setPlaying((p) => !p)} disabled={atEnd && !playing} aria-label={playing ? 'Pause' : 'Play'}>
-        {playing ? '⏸ Pause' : '▶ Play'}
+      <button
+        className="move-controls-play"
+        onClick={() => setPlaying((p) => !p)}
+        disabled={atEnd && !playing}
+        aria-label={playing ? 'Pause' : 'Play'}
+        title={playing ? 'Pause' : 'Play'}
+      >
+        {playing ? <IconPause /> : <IconPlay />}
       </button>
-      <button onClick={stepForward} disabled={atEnd} aria-label="Step forward">
-        ▶
+      <button onClick={stepForward} disabled={atEnd} aria-label="Step forward" title="Step forward (→)">
+        <IconNext />
       </button>
-      <button onClick={jumpToEnd} disabled={atEnd} aria-label="Jump to end">
-        ⏭
+      <button onClick={jumpToEnd} disabled={atEnd} aria-label="Jump to end" title="Jump to end">
+        <IconLast />
       </button>
+      {trailing && (
+        <>
+          <span className="move-controls-divider" aria-hidden="true" />
+          {trailing}
+        </>
+      )}
     </div>
   )
 }

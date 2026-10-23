@@ -34,6 +34,7 @@ import { EvalBar } from './components/EvalBar'
 import { MoveList } from './components/MoveList'
 import { MoveControls } from './components/MoveControls'
 import { CoachingPanel } from './components/CoachingPanel'
+import { IconBest, IconHint, IconMuted, IconSound } from './components/icons'
 import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress, MoveNode, EvalResult } from './types'
 
 const USERNAME_STORAGE_KEY = 'anahess.username'
@@ -640,32 +641,43 @@ export default function App() {
                     badgeTag={currentCoaching?.tag}
                   />
                 </div>
-                <MoveControls tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />
-                <div className="reveal-controls">
-                  <button
-                    className="reveal-button hint-button sound-toggle-button"
-                    onClick={toggleSoundMuted}
-                    aria-label={soundMuted ? 'Unmute move sounds' : 'Mute move sounds'}
-                    aria-pressed={soundMuted}
-                  >
-                    {soundMuted ? '🔇' : '🔊'}
-                  </button>
-                  <button
-                    className="reveal-button best-move-button"
-                    onClick={revealBestMove}
-                    disabled={revealingBestMove}
-                    aria-label="Reveal best move"
-                  >
-                    ★ Best move
-                  </button>
-                  <button
-                    className="reveal-button hint-button"
-                    onClick={revealHint}
-                    disabled={revealingBestMove}
-                    aria-label="Hint"
-                  >
-                    ☆ Hint
-                  </button>
+                <div className="board-toolbar">
+                  <MoveControls
+                    tree={tree}
+                    currentNodeId={currentNodeId}
+                    onSelectNode={selectNode}
+                    trailing={
+                      <button
+                        className="sound-toggle-button"
+                        onClick={toggleSoundMuted}
+                        aria-label={soundMuted ? 'Unmute move sounds' : 'Mute move sounds'}
+                        aria-pressed={soundMuted}
+                        title={soundMuted ? 'Sound off' : 'Sound on'}
+                      >
+                        {soundMuted ? <IconMuted /> : <IconSound />}
+                      </button>
+                    }
+                  />
+                  <div className="reveal-controls">
+                    <button
+                      className="reveal-button hint-button"
+                      onClick={revealHint}
+                      disabled={revealingBestMove}
+                      aria-label="Hint"
+                    >
+                      <IconHint />
+                      Hint
+                    </button>
+                    <button
+                      className="reveal-button best-move-button"
+                      onClick={revealBestMove}
+                      disabled={revealingBestMove}
+                      aria-label="Reveal best move"
+                    >
+                      <IconBest />
+                      Best move
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="side-panels">
