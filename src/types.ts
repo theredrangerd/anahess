@@ -39,6 +39,14 @@ export interface EvalResult {
    * was actually the only real option (forced).
    */
   secondBestEvalCp?: number
+  /**
+   * The engine's predicted line from this position (UCI moves, first 8
+   * plies), and the second-best line's. coachingEngine.ts plays them out to
+   * see material that's lost a few moves later (not just on the very next
+   * reply), and whether the alternative to a "sacrifice" lost material too.
+   */
+  pv?: string[]
+  secondPv?: string[]
 }
 
 export type MoveTag = 'book' | 'brilliant' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'

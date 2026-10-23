@@ -42,11 +42,19 @@ export function parseUciLines(lines: string[]): {
   mate?: number
   /** The multipv-2 line's cp score, if the engine reported one (see EvalResult.secondBestEvalCp). */
   secondEvalCp?: number
+  /** Latest best line's moves (UCI), capped at PV_PLIES — see EvalResult.pv. */
+  pv?: string[]
+  /** Latest second-best line's moves (UCI), capped at PV_PLIES. */
+  secondPv?: string[]
 } {
   let evalCp = 0
   let mate: number | undefined
   let secondEvalCp: number | undefined
+  let pv: string[] | undefined
+  let secondPv: string[] | undefined
   for (const line of lines) {
+    const pvMatch = line.match(/ pv (.+)$/)
+    const pvMoves = pvMatch ? pvMatch[1].trim().split(/\s+/).slice(0, PV_PLIES) : undefined
     // `info` lines with no `multipv` field are the (single) best line, same
     // as multipv 1 — matches every pre-MultiPV line already handled here.
     const multipvMatch = line.match(/\bmultipv (\d+)/)
@@ -62,7 +70,11 @@ export function parseUciLines(lines: string[]): {
         mate = undefined
       }
       if (mateMatch) mate = Number(mateMatch[1])
-    } else if (multipvIndex === 2 && cpMatch) {
+      if (pvMoves) pv = pvMoves
+    } else if (multipvIndex === 2 && pvMoves) {
+      secondPv = pvMoves
+    }
+    if (multipvIndex === 2 && cpMatch) {
       // Only cp scores are tracked for the second line, not mate scores —
       // a second line that's itself a forced mate is rare and left as
       // "no comparable-alternative data" rather than modeled precisely.
@@ -71,8 +83,11 @@ export function parseUciLines(lines: string[]): {
   }
   const bestLine = lines.find((l) => l.startsWith('bestmove'))
   const bestMove = bestLine?.split(' ')[1] ?? ''
-  return { evalCp, bestMove, mate, secondEvalCp }
+  return { evalCp, bestMove, mate, secondEvalCp, pv, secondPv }
 }
+
+/** How much of each engine line to keep — enough for coachingEngine.ts's material checks. */
+const PV_PLIES = 8
 
 /**
  * Normalizes a raw UCI score to White's perspective.
@@ -279,6 +294,8 @@ export class StockfishEngine {
       bestMove: uciBestMove,
       mate: rawMate,
       secondEvalCp: rawSecondCp,
+      pv,
+      secondPv,
     } = parseUciLines(lines)
     const bestMove = uciBestMove ? uciToSan(fen, uciBestMove) : ''
     // UCI scores are side-to-move relative; EvalResult is White-relative.
@@ -290,7 +307,7 @@ export class StockfishEngine {
     const secondBestEvalCp =
       rawSecondCp !== undefined ? normalizeToWhitePerspective(fen, { evalCp: rawSecondCp }).evalCp : undefined
 
-    return { evalCp, bestMove, mate, secondBestEvalCp }
+    return { evalCp, bestMove, mate, secondBestEvalCp, pv, secondPv }
   }
 
   /**

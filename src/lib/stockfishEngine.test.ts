@@ -84,6 +84,26 @@ describe('parseUciLines', () => {
   })
 })
 
+describe('parseUciLines principal variations', () => {
+  it("keeps the latest line's moves for both the best and second-best line, capped at 8 plies", () => {
+    const result = parseUciLines([
+      'info depth 10 multipv 1 score cp 20 pv e2e4 e7e5',
+      'info depth 10 multipv 2 score cp 10 pv d2d4 d7d5',
+      'info depth 16 multipv 1 score cp 30 pv e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3',
+      'info depth 16 multipv 2 score cp 25 pv c2c4 e7e5',
+      'bestmove e2e4',
+    ])
+    expect(result.pv).toEqual(['e2e4', 'c7c5', 'g1f3', 'd7d6', 'd2d4', 'c5d4', 'f3d4', 'g8f6'])
+    expect(result.secondPv).toEqual(['c2c4', 'e7e5'])
+  })
+
+  it('leaves them undefined when the engine reported no pv', () => {
+    const result = parseUciLines(['info depth 0 score mate 0', 'bestmove (none)'])
+    expect(result.pv).toBeUndefined()
+    expect(result.secondPv).toBeUndefined()
+  })
+})
+
 describe('normalizeToWhitePerspective', () => {
   const whiteToMoveFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
   const blackToMoveFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1'

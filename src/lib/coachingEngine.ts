@@ -2,7 +2,7 @@ import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
 import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
 import { Chess } from 'chess.js'
-import { isMaterialSacrifice } from './material'
+import { isMaterialSacrifice, maxMaterialLossAlongLine } from './material'
 
 const BOOK_PLY_COUNT = 8
 
@@ -78,6 +78,20 @@ function tagForLoss(
   if (winLoss >= 2) return 'good'
   return isBrilliant ? 'brilliant' : 'excellent'
 }
+
+// Net material (pawn units) that counts as "hung" for a blunder, read off
+// the engine's predicted line 2 and 4 plies after the move: 2 rather than a
+// minor piece's 3 so a bishop-for-pawn giveaway counts. 4 plies reaches a
+// piece that only falls after an intervening check (...Bxf2+ Kh1 Bxe1).
+const HUNG_MATERIAL = 2
+const HUNG_LINE_PLIES = [2, 4]
+
+// A "sacrifice" isn't one if the best alternative gave up material too —
+// the loss was forced (e.g. a fork: every king move drops the rook). Read
+// off the alternative line 3 plies from the position before the move: the
+// alternative itself, the reply, and the mover's recapture.
+const FORCED_LOSS_MATERIAL = 2
+const ALTERNATIVE_LINE_PLIES = [3]
 
 // Minimum win% loss (vs the best move) for a hung piece to count as a
 // blunder — about 170cp near equality. Below a minor piece's ~300cp on
@@ -283,10 +297,28 @@ export function coachMove(
   // advice for the opponent. The move the engine wanted played AT this ply
   // is the bestMove of the position BEFORE it: prevEval.
   const isBestMove = san === prevEval?.bestMove
-  // hangsMaterial is the "active mistake" signal blunder now requires: did
-  // the mover's own material position actually get worse, not just the eval?
-  const hangsMaterial = isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
-  const isBrilliant = hangsMaterial && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
+  const moverColor = whiteToMove ? 'w' : 'b'
+  // Did the mover's material actually drop by the opponent's reply? The
+  // starting point for a 'brilliant' sacrifice.
+  const sacrificedMaterial = isMaterialSacrifice(fenBefore, fenAfterReply, moverColor)
+  // For a blunder, also follow the engine's predicted line a few plies on:
+  // the actual reply alone misses material lost later, and a piece left
+  // hanging that the opponent happened not to take is still hung.
+  const lostAlongLine =
+    currentEval.pv && fenBefore && fenAfter
+      ? maxMaterialLossAlongLine(fenBefore, fenAfter, currentEval.pv, moverColor, HUNG_LINE_PLIES)
+      : 0
+  const hangsMaterial = sacrificedMaterial || lostAlongLine >= HUNG_MATERIAL
+  // The alternative to compare against: the second-best line if this move
+  // was the best one, otherwise the best line.
+  const alternativeLine = isBestMove ? prevEval?.secondPv : prevEval?.pv
+  const lossWasForced =
+    alternativeLine && fenBefore
+      ? maxMaterialLossAlongLine(fenBefore, fenBefore, alternativeLine, moverColor, ALTERNATIVE_LINE_PLIES) >=
+        FORCED_LOSS_MATERIAL
+      : false
+  const isBrilliant =
+    sacrificedMaterial && !lossWasForced && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
   const stalemated = isStalemate(fenAfter)
   const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial || handedOverMate || stalemated)
 

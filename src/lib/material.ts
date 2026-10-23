@@ -5,6 +5,8 @@
 // nothing) — both cases start from the same signal, a real material drop
 // between the position right before the move and two plies later.
 
+import { Chess } from 'chess.js'
+
 const PIECE_VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
 
 /** Net material value (mover's pieces minus the opponent's) on a FEN's board. */
@@ -45,4 +47,40 @@ export function isMaterialSacrifice(
   const before = materialBalance(fenBefore, color)
   const after = materialBalance(fenAfterReply, color)
   return before - after >= SACRIFICE_THRESHOLD
+}
+
+/**
+ * The most material (net) `color` is down versus `fenBefore`, sampled at
+ * each of `plyPoints` plies into `line` (UCI moves) played out from
+ * `fenStart`. Used with the engine's predicted line to see material lost a
+ * few moves later — e.g. a rook that only falls after an intervening check,
+ * which the opponent's single actual reply can't show. Points the line
+ * doesn't reach (too short, or an illegal move) are skipped; 0 if none are.
+ */
+export function maxMaterialLossAlongLine(
+  fenBefore: string,
+  fenStart: string,
+  line: string[],
+  color: 'w' | 'b',
+  plyPoints: number[]
+): number {
+  const start = materialBalance(fenBefore, color)
+  let worst = 0
+  let chess: Chess
+  try {
+    chess = new Chess(fenStart)
+  } catch {
+    return 0
+  }
+  const lastPoint = Math.max(...plyPoints)
+  for (let ply = 1; ply <= Math.min(lastPoint, line.length); ply++) {
+    const uci = line[ply - 1]
+    try {
+      chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.length > 4 ? uci[4] : undefined })
+    } catch {
+      break
+    }
+    if (plyPoints.includes(ply)) worst = Math.max(worst, start - materialBalance(chess.fen(), color))
+  }
+  return worst
 }

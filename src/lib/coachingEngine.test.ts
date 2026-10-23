@@ -147,6 +147,62 @@ describe('coachGame', () => {
     expect(move.explanation).toContain('stalemate')
   })
 
+  it('tags a piece lost later in the engine line (after a check) as a blunder', () => {
+    // Real game, 11.Re1? (depth 16): ...Bxf2+ Kh1 Bxe1 wins the rook. The opponent's actual
+    // reply only took a pawn, so a window ending at the reply missed it.
+    const prevEval: EvalResult = { evalCp: -224, bestMove: 'Nc3' }
+    const currentEval: EvalResult = {
+      evalCp: -701,
+      bestMove: 'Bxf2+',
+      pv: ['c5f2', 'g1h1', 'f2e1', 'b1a3', 'e1b4', 'f7d5', 'e4c5', 'b3b2'],
+    }
+    const move = coachMove(20, 'Re1', prevEval, currentEval, {
+      before: 'r1bq3r/pppp1Bkp/2n5/2b5/4n3/1Q3N2/P4PPP/RN3RK1 w - - 0 11',
+      after: 'r1bq3r/pppp1Bkp/2n5/2b5/4n3/1Q3N2/P4PPP/RN2R1K1 b - - 1 11',
+      afterReply: 'r1bq3r/pppp1Bkp/2n5/8/4n3/1Q3N2/P4bPP/RN2R1K1 w - - 0 12',
+    })
+    expect(move.tag).toBe('blunder')
+  })
+
+  it('tags giving a bishop for a pawn as a blunder (net loss of 2)', () => {
+    // Real game, 10.Bxg7+? (depth 16): ...Kxg7 and White is down a bishop for a pawn.
+    const prevEval: EvalResult = { evalCp: 198, bestMove: 'Nc3' }
+    const currentEval: EvalResult = {
+      evalCp: -224,
+      bestMove: 'Kxg7',
+      pv: ['f8g7', 'f7d5', 'e4f6', 'b3c3', 'd8e7', 'a2a3', 'e7d6', 'f1d1'],
+    }
+    const move = coachMove(18, 'Bxg7+', prevEval, currentEval, {
+      before: 'r1bq1k1r/pppp1Bpp/2n5/2b5/4n3/1Q3N2/PB3PPP/RN3RK1 w - - 1 10',
+      after: 'r1bq1k1r/pppp1BBp/2n5/2b5/4n3/1Q3N2/P4PPP/RN3RK1 b - - 0 10',
+      afterReply: 'r1bq3r/pppp1Bkp/2n5/2b5/4n3/1Q3N2/P4PPP/RN3RK1 w - - 0 11',
+    })
+    expect(move.tag).toBe('blunder')
+  })
+
+  it('does not tag a forced loss (a fork every move allows) as a brilliant sacrifice', () => {
+    // Real position (depth 16): ...Nc2+ forks king and rook. Ke2 is best, but the second-best
+    // line Kd2 Nxa1 Rxa1 loses material too — so the rook wasn't sacrificed, it was lost.
+    const prevEval: EvalResult = {
+      evalCp: 17,
+      bestMove: 'Ke2',
+      secondBestEvalCp: 4,
+      pv: ['e1e2', 'c2a1', 'h1d1', 'g8f8', 'd1d8', 'f8e7', 'd8c8', 'e7d7'],
+      secondPv: ['e1d2', 'c2a1', 'h1a1', 'g8f8', 'a1a7', 'f8e7', 'd2c3', 'g7g6'],
+    }
+    const currentEval: EvalResult = {
+      evalCp: 8,
+      bestMove: 'Nxa1',
+      pv: ['c2a1', 'h1d1', 'g8f8', 'd1d8', 'f8e7', 'd8c8', 'e7d6', 'c8d8'],
+    }
+    const move = coachMove(20, 'Ke2', prevEval, currentEval, {
+      before: '2b3k1/ppp2ppp/8/8/8/8/2n2PPP/R3K2R w - - 0 1',
+      after: '2b3k1/ppp2ppp/8/8/8/8/2n1KPPP/R6R b - - 1 1',
+      afterReply: '2b3k1/ppp2ppp/8/8/8/8/4KPPP/n6R w - - 0 2',
+    })
+    expect(move.tag).toBe('best')
+  })
+
   it('tags a ~150cp swing after book as a mistake (White move, eval drops)', () => {
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -130, -130])
@@ -379,6 +435,23 @@ describe('coachMove', () => {
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
     const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
+    expect(move.tag).toBe('brilliant')
+  })
+
+  it('still tags a real sacrifice brilliant when the second-best line keeps its material', () => {
+    // Second-best line is quiet development — the alternative didn't lose anything, so
+    // giving up the queen was a choice, not forced.
+    const prevEval: EvalResult = {
+      evalCp: 20,
+      bestMove: 'Qxh7',
+      secondBestEvalCp: -10,
+      secondPv: ['g1f3', 'g8f6', 'b1c3', 'b8c6'],
+    }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, {
+      before: FULL_MATERIAL_FEN,
+      afterReply: WHITE_QUEEN_GONE_FEN,
+    })
     expect(move.tag).toBe('brilliant')
   })
 
