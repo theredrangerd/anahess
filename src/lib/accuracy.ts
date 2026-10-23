@@ -47,7 +47,9 @@ const MATE_SATURATION_CP = 1000
 
 function effectiveEvalCp(evalResult: EvalResult): number {
   if (evalResult.mate === undefined) return evalResult.evalCp
-  return evalResult.mate > 0 ? MATE_SATURATION_CP : -MATE_SATURATION_CP
+  // mate 0 (checkmate on the board) has no sign — evalCp says who won (see CHECKMATE_CP).
+  const whiteWins = evalResult.mate === 0 ? evalResult.evalCp > 0 : evalResult.mate > 0
+  return whiteWins ? MATE_SATURATION_CP : -MATE_SATURATION_CP
 }
 
 /**

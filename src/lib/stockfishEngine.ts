@@ -98,6 +98,15 @@ export function normalizeToWhitePerspective(
   }
 }
 
+/**
+ * evalCp given to an already-checkmated position. Stockfish reports those as
+ * "score mate 0", which has no sign (and 0 === -0), so on its own it can't
+ * say who won; this decisive White-perspective score carries that instead.
+ * `mate` stays 0 so consumers can still tell "checkmate on the board" apart
+ * from "forced mate in N".
+ */
+export const CHECKMATE_CP = 100000
+
 /** Default timeout (ms) for a `send()` call awaiting a matching response. */
 const SEND_TIMEOUT_MS = 30000
 
@@ -266,7 +275,11 @@ export class StockfishEngine {
     } = parseUciLines(lines)
     const bestMove = uciBestMove ? uciToSan(fen, uciBestMove) : ''
     // UCI scores are side-to-move relative; EvalResult is White-relative.
-    const { evalCp, mate } = normalizeToWhitePerspective(fen, { evalCp: rawCp, mate: rawMate })
+    const normalized = normalizeToWhitePerspective(fen, { evalCp: rawCp, mate: rawMate })
+    // Flipping a Black-to-move "mate 0" gives -0; store a plain 0.
+    const mate = normalized.mate === 0 ? 0 : normalized.mate
+    // Side to move is the one checkmated (see CHECKMATE_CP).
+    const evalCp = rawMate === 0 ? (fen.split(/\s+/)[1] === 'b' ? CHECKMATE_CP : -CHECKMATE_CP) : normalized.evalCp
     const secondBestEvalCp =
       rawSecondCp !== undefined ? normalizeToWhitePerspective(fen, { evalCp: rawSecondCp }).evalCp : undefined
 

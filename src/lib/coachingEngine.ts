@@ -1,6 +1,7 @@
 import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
 import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
+import { Chess } from 'chess.js'
 import { isMaterialSacrifice } from './material'
 
 const BOOK_PLY_COUNT = 8
@@ -58,15 +59,20 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
 // centipawns: near equality these cutoffs land close to the old flat
 // 20/50/100cp ones, but they get more forgiving as the position becomes
 // lopsided, where the same centipawns matter far less.
+//
+// Besides a hung piece, two other concrete, single-move errors count as
+// blunders: allowing a forced mate that wasn't already coming (a back-rank
+// mate loses no material before it lands), and stalemating the opponent.
+// All three still need a real win% loss, so a forced loss in an already-
+// decided position isn't pinned on whichever move happened to be played.
 function tagForLoss(
   winLoss: number,
   isBestMove: boolean,
   isBrilliant: boolean,
-  hangsMaterial: boolean,
-  handedOverMate: boolean
+  concreteError: boolean
 ): MoveTag {
   if (isBestMove) return isBrilliant ? 'brilliant' : 'best'
-  if (hangsMaterial && (winLoss >= BLUNDER_MIN_WIN_LOSS || handedOverMate)) return 'blunder'
+  if (concreteError && winLoss >= BLUNDER_MIN_WIN_LOSS) return 'blunder'
   if (winLoss >= 10) return 'mistake'
   if (winLoss >= 5) return 'inaccuracy'
   if (winLoss >= 2) return 'good'
@@ -164,10 +170,20 @@ function pickPhrasing(tag: Exclude<MoveTag, 'book'>, ply: number): string {
   return pool[ply % pool.length]
 }
 
-function explanationFor(tag: MoveTag, san: string, ply: number, lossCp: number, mateIn?: number): string {
+function explanationFor(
+  tag: MoveTag,
+  san: string,
+  ply: number,
+  lossCp: number,
+  mateIn?: number,
+  stalemate?: boolean
+): string {
   if (tag === 'book') return ''
   const phrasing = pickPhrasing(tag, ply)
   if (tag === 'best' || tag === 'good' || tag === 'excellent' || tag === 'brilliant') return phrasing
+  // A stalemate's eval is a flat 0.00, so a pawn count would read as "0.0
+  // pawns lost" — name what actually happened instead.
+  if (stalemate) return `${san}: ${phrasing} (stalemate — that throws away the win)`
   // A missed-mate blunder's raw centipawn swing can be tiny or even negative
   // (mate scores don't behave like ordinary eval deltas) — describe the
   // forced mate itself rather than a misleading pawn count.
@@ -200,6 +216,29 @@ function buildSummary(coachedMoves: CoachedMove[], moves: string[], evals: EvalR
 }
 
 /**
+ * FENs around a move. All optional: without them a move still gets tagged
+ * from the evals alone, just without the board-based checks (hung material,
+ * sacrifices, stalemate).
+ */
+export interface MovePositions {
+  /** Right before the move. */
+  before?: string
+  /** Right after the move. */
+  after?: string
+  /** Two plies later — after the opponent's actual reply — if the game goes that far. */
+  afterReply?: string
+}
+
+function isStalemate(fen: string | undefined): boolean {
+  if (!fen) return false
+  try {
+    return new Chess(fen).isStalemate()
+  } catch {
+    return false
+  }
+}
+
+/**
  * Pure function: tags and explains a single move given the engine eval of
  * the position right before it (`prevEval`, absent only for the very first
  * move) and right after it (`currentEval`). Shared by `coachGame`'s batch
@@ -212,11 +251,10 @@ export function coachMove(
   san: string,
   prevEval: EvalResult | undefined,
   currentEval: EvalResult,
-  /** FEN right before this move — with fenAfterReply, used to detect a 'brilliant' sacrifice. */
-  fenBefore?: string,
-  /** FEN two plies later (after the opponent's actual reply), if the game goes that far. */
-  fenAfterReply?: string
+  /** Board positions around the move, when known — see MovePositions. */
+  positions: MovePositions = {}
 ): CoachedMove {
+  const { before: fenBefore, after: fenAfter, afterReply: fenAfterReply } = positions
   if (ply < BOOK_PLY_COUNT) {
     return { ply, tag: 'book', explanation: '' }
   }
@@ -232,16 +270,14 @@ export function coachMove(
   // `mate` is White-perspective (see EvalResult). After White's move, a
   // negative mate means Black now has a forced mate; after Black's move, a
   // positive mate means White now has one. Either way the mover handed the
-  // opponent a forced mate. This no longer auto-tags 'blunder' on its own —
-  // a forced mate can come from a slow, cumulative slide with nothing
-  // concretely hanging on THIS move, which isn't the "active mistake" the
-  // blunder tag is for (see tagForLoss). It still feeds isBrilliant (a sac
-  // that gets you mated isn't brilliant) and the mate-in-N explanation text.
+  // opponent a forced mate. It also feeds isBrilliant (a sac that gets you
+  // mated isn't brilliant) and the mate-in-N explanation text.
   const opponentMates = (e: EvalResult | undefined) =>
     e?.mate !== undefined && ((whiteToMove && e.mate < 0) || (!whiteToMove && e.mate > 0))
   const missedMate = opponentMates(currentEval)
-  // Only "handed over" if the opponent didn't already have a forced mate
-  // before this move — when every move gets mated, none of them caused it.
+  // Only "handed over" — a blunder, see tagForLoss — if the opponent didn't
+  // already have a forced mate before this move: when every move gets
+  // mated, none of them caused it.
   const handedOverMate = missedMate && !opponentMates(prevEval)
   // currentEval describes the position AFTER this move, so its bestMove is
   // advice for the opponent. The move the engine wanted played AT this ply
@@ -251,10 +287,11 @@ export function coachMove(
   // the mover's own material position actually get worse, not just the eval?
   const hangsMaterial = isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
   const isBrilliant = hangsMaterial && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
-  const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial, handedOverMate)
+  const stalemated = isStalemate(fenAfter)
+  const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial || handedOverMate || stalemated)
 
   const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
-  return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }
+  return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn, stalemated) }
 }
 
 /**
@@ -270,7 +307,11 @@ export function coachGame(
   fenAtPly?: string[]
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
   const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
-    coachMove(ply, san, evals[ply - 1], evals[ply], fenAtPly?.[ply - 1], fenAtPly?.[ply + 1])
+    coachMove(ply, san, evals[ply - 1], evals[ply], {
+      before: fenAtPly?.[ply - 1],
+      after: fenAtPly?.[ply],
+      afterReply: fenAtPly?.[ply + 1],
+    })
   )
 
   return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals) }

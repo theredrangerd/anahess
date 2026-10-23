@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { computeAccuracy } from './accuracy'
 import type { EvalResult } from '../types'
+import { CHECKMATE_CP } from './stockfishEngine'
 
 function evalSeq(cps: number[]): EvalResult[] {
   return cps.map((evalCp) => ({ evalCp, bestMove: 'e4' }))
@@ -77,6 +78,24 @@ describe('computeAccuracy', () => {
     ]
     const { white } = computeAccuracy(moves, evals)
     expect(white).toBeGreaterThan(90)
+  })
+
+  it("does not wreck the mating side's accuracy on the checkmating move itself", () => {
+    // Real engine output: Scholar's mate. The mated position is reported as mate 0, which
+    // has no sign — StockfishEngine resolves it into a decisive evalCp (Black is mated here).
+    const moves = ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6', 'Qxf7#']
+    const evals: EvalResult[] = [
+      { evalCp: 7, bestMove: 'e5' },
+      { evalCp: 13, bestMove: 'Nf3' },
+      { evalCp: 0, bestMove: 'Nf6' },
+      { evalCp: 22, bestMove: 'Nf3' },
+      { evalCp: -4, bestMove: 'Qf3' },
+      { evalCp: 0, bestMove: 'Qxf7#', mate: 1 },
+      { evalCp: CHECKMATE_CP, bestMove: '(none)', mate: 0 },
+    ]
+    const { white, black } = computeAccuracy(moves, evals)
+    expect(white).toBeGreaterThan(90)
+    expect(black).toBeLessThan(white)
   })
 
   it('still penalizes a move that hands the opponent a forced mate', () => {

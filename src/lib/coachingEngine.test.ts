@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { coachGame, coachMove } from './coachingEngine'
 import type { EvalResult } from '../types'
+import { CHECKMATE_CP } from './stockfishEngine'
 
 function evalSeq(cps: number[]): EvalResult[] {
   return cps.map((evalCp) => ({ evalCp, bestMove: 'e4' }))
@@ -63,7 +64,7 @@ describe('coachGame', () => {
     const fenAfterReply = 'r1bq3r/pppp1Bkp/2n5/8/4n3/1Q3N2/P5PP/RN2bK2 w - - 0 13'
     const prevEval: EvalResult = { evalCp: -654, bestMove: 'Kh1', secondBestEvalCp: -686 }
     const currentEval: EvalResult = { evalCp: -684, bestMove: 'Bxe1' }
-    const move = coachMove(22, 'Kf1', prevEval, currentEval, fenBefore, fenAfterReply)
+    const move = coachMove(22, 'Kf1', prevEval, currentEval, { before: fenBefore, afterReply: fenAfterReply })
     // Already lost at -6.5, so 30cp more is under 1 win% point: excellent (chess.com agrees).
     expect(move.tag).toBe('excellent')
   })
@@ -75,7 +76,7 @@ describe('coachGame', () => {
     const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4' }
     const currentEval: EvalResult = { evalCp: -130, bestMove: 'e5' }
-    const move = coachMove(8, 'Nf3', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_ROOK_GONE_FEN)
+    const move = coachMove(8, 'Nf3', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_ROOK_GONE_FEN })
     expect(move.tag).toBe('mistake')
   })
 
@@ -86,7 +87,7 @@ describe('coachGame', () => {
     const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
     const prevEval: EvalResult = { evalCp: -2000, bestMove: 'Kh1', mate: -4 }
     const currentEval: EvalResult = { evalCp: -2000, bestMove: 'Qh2', mate: -3 }
-    const move = coachMove(8, 'Kf1', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_ROOK_GONE_FEN)
+    const move = coachMove(8, 'Kf1', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_ROOK_GONE_FEN })
     expect(move.tag).not.toBe('blunder')
   })
 
@@ -110,6 +111,40 @@ describe('coachGame', () => {
     const prevEval: EvalResult = { evalCp: 0, bestMove: 'Qh7+', mate: 3 }
     const currentEval: EvalResult = { evalCp: 400, bestMove: 'Kf8' }
     expect(coachMove(16, 'Qd3', prevEval, currentEval).tag).toBe('mistake')
+  })
+
+  it('does not tag delivering checkmate as a mistake when it is not the engine\'s chosen mate', () => {
+    // Real engine output (depth 16): with Ra8# and Qd8# both available, the engine picked
+    // Ra8#. The mated position comes back as mate 0, which StockfishEngine resolves into a
+    // decisive White-perspective evalCp (CHECKMATE_CP) since mate 0 itself has no sign.
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'Ra8#', mate: 1 }
+    const currentEval: EvalResult = { evalCp: CHECKMATE_CP, bestMove: '(none)', mate: 0 }
+    expect(coachMove(20, 'Qd8#', prevEval, currentEval).tag).toBe('excellent')
+  })
+
+  it('tags allowing mate in 1 as a blunder even though no material is lost', () => {
+    // Real position: 4r1k1/5ppp/8/8/8/8/5PPP/3R2K1 w — Rd7?? lets ...Re1# land.
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'f3' }
+    const currentEval: EvalResult = { evalCp: 0, bestMove: 'Re1#', mate: -1 }
+    const move = coachMove(20, 'Rd7', prevEval, currentEval)
+    expect(move.tag).toBe('blunder')
+    expect(move.explanation).toContain('mate in 1')
+  })
+
+  it('does not call allowing a distant mate in an already-lost position a blunder', () => {
+    // -8 to "mated in 15" barely changes anything: White was losing either way.
+    const prevEval: EvalResult = { evalCp: -800, bestMove: 'Kh1' }
+    const currentEval: EvalResult = { evalCp: -900, bestMove: 'Qd2', mate: -15 }
+    expect(coachMove(20, 'Kg1', prevEval, currentEval).tag).not.toBe('blunder')
+  })
+
+  it('tags stalemating the opponent from a winning position as a blunder', () => {
+    // Real position: 7k/8/6K1/8/8/8/8/5Q2 w — Qf8# was mate, Qf7 is stalemate.
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'Qf8#', mate: 1 }
+    const currentEval: EvalResult = { evalCp: 0, bestMove: '(none)' }
+    const move = coachMove(20, 'Qf7', prevEval, currentEval, { after: '7k/5Q2/6K1/8/8/8/8/8 b - - 1 1' })
+    expect(move.tag).toBe('blunder')
+    expect(move.explanation).toContain('stalemate')
   })
 
   it('tags a ~150cp swing after book as a mistake (White move, eval drops)', () => {
@@ -214,19 +249,18 @@ describe('coachGame', () => {
   // move, which isn't the "active mistake" (a hung piece) 'blunder' is
   // reserved for now. It's still judged by the normal loss buckets, and only
   // escalates to 'blunder' when a piece is actually left hanging alongside it.
-  it('does not auto-tag a missed forced mate as a blunder when nothing is left hanging', () => {
-    // ply 8 is even -> White just moved, and now Black has forced mate (mate: -3).
-    // Played move ('Nf3') differs from bestMove so loss-based bucketing applies; the eval
-    // swing here (20 -> -130, 150cp loss) lands in the 'mistake' band, and with no FEN data
-    // to show a hung piece, it stays there instead of escalating to 'blunder'.
+  it('tags handing over a forced mate as a blunder even with nothing left hanging', () => {
+    // ply 8 is even -> White just moved, and now Black has forced mate (mate: -3) where
+    // before there was none. Allowing mate is an active error in its own right — the
+    // classic case is a back-rank mate, where no material is lost before the mate lands.
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals: EvalResult[] = evalSeq([...Array(8).fill(20), -130, -130])
     evals[8] = { evalCp: -130, bestMove: 'e4', mate: -3 }
     const { coachedMoves, summary } = coachGame(moves, evals)
 
-    expect(coachedMoves[8].tag).toBe('mistake')
+    expect(coachedMoves[8].tag).toBe('blunder')
     expect(coachedMoves[8].explanation).toContain('mate in 3')
-    expect(summary.blunders).toBe(0)
+    expect(summary.blunders).toBe(1)
   })
 
   it('tags a missed forced mate as a blunder when a piece is also left hanging', () => {
@@ -344,14 +378,14 @@ describe('coachMove', () => {
     // secondBestEvalCp close to evalCp (30cp gap) -> there was a real second-best option, not a forced move.
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('brilliant')
   })
 
   it('does not tag a non-sacrificing best move as brilliant', () => {
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4', secondBestEvalCp: 0 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'e5' }
-    const move = coachMove(8, 'e4', prevEval, currentEval, FULL_MATERIAL_FEN, FULL_MATERIAL_FEN)
+    const move = coachMove(8, 'e4', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: FULL_MATERIAL_FEN })
     expect(move.tag).toBe('best')
   })
 
@@ -366,7 +400,7 @@ describe('coachMove', () => {
     // "the best among other decent options", it was basically the only real move.
     const prevEval: EvalResult = { evalCp: 300, bestMove: 'Qxh7', secondBestEvalCp: -50 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('best')
   })
 
@@ -375,7 +409,7 @@ describe('coachMove', () => {
     // multipv-2 line) — treated the same as "forced", not brilliant.
     const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7' }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('best')
   })
 
@@ -385,7 +419,7 @@ describe('coachMove', () => {
     // the brilliancy case, regardless of multipv data.
     const prevEval: EvalResult = { evalCp: 900, bestMove: 'Qxh7', mate: 3 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('brilliant')
   })
 
@@ -395,7 +429,7 @@ describe('coachMove', () => {
     // the game is already decided, so giving up material here isn't a meaningful risk.
     const prevEval: EvalResult = { evalCp: 900, bestMove: 'Qxh7', secondBestEvalCp: 850 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('best')
   })
 
@@ -406,7 +440,7 @@ describe('coachMove', () => {
     // practical winning chances, not noise — so it correctly reads as NOT comparable.
     const prevEval: EvalResult = { evalCp: 30, bestMove: 'Qxh7', secondBestEvalCp: -100 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('best')
   })
 
@@ -418,7 +452,7 @@ describe('coachMove', () => {
     // "brilliant" — 'brilliant' is reserved for genuinely balanced, hard-to-read positions.
     const prevEval: EvalResult = { evalCp: 700, bestMove: 'Qxh7', secondBestEvalCp: 500 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
-    const move = coachMove(8, 'Qxh7', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_QUEEN_GONE_FEN)
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('best')
   })
 })

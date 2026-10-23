@@ -286,14 +286,11 @@ export default function App() {
         await engine.analyzeGame(parsed.fenAtPly, depth, (i, result) => {
           if (cancelled) return
           results[i] = result
-          const coached = coachMove(
-            i,
-            parsed.moves[i],
-            results[i - 1],
-            result,
-            parsed.fenAtPly[i - 1],
-            parsed.fenAtPly[i + 1]
-          )
+          const coached = coachMove(i, parsed.moves[i], results[i - 1], result, {
+            before: parsed.fenAtPly[i - 1],
+            after: parsed.fenAtPly[i],
+            afterReply: parsed.fenAtPly[i + 1],
+          })
           const nodeId = mainline[i].id
           setTree((prev) => {
             if (!prev?.nodes[nodeId]) return prev

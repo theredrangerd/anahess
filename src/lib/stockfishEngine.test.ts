@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { uciToSan, parseUciLines, normalizeToWhitePerspective, StockfishEngine } from './stockfishEngine'
+import { uciToSan, parseUciLines, normalizeToWhitePerspective, StockfishEngine, CHECKMATE_CP } from './stockfishEngine'
 
 // Drains the microtask queue several times over — the queue/priority tests
 // below trigger a chain of several .then() hops per step (message listener
@@ -300,6 +300,47 @@ describe('StockfishEngine.analyzeGame per-ply results', () => {
         [2, 3],
       ])
       expect(results.map((r) => r.evalCp)).toEqual([1, 2, 3])
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+})
+
+describe('StockfishEngine on an already-checkmated position', () => {
+  // Stockfish's real output for a mated position: "score mate 0", no best move.
+  class CheckmatedFakeWorker {
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      if (!command.startsWith('go depth')) return
+      const info = { data: 'info depth 0 score mate 0' } as MessageEvent
+      const bestmove = { data: 'bestmove (none)' } as MessageEvent
+      queueMicrotask(() => {
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      })
+    }
+    terminate(): void {}
+  }
+
+  it('resolves mate 0 into a decisive evalCp for whoever delivered the mate', async () => {
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = CheckmatedFakeWorker
+    try {
+      const engine = new StockfishEngine()
+      // Black to move and mated (Scholar's mate) -> White won.
+      const blackMated = 'r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4'
+      // White to move and mated (Fool's mate) -> Black won.
+      const whiteMated = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3'
+      expect(await engine.evaluateFen(blackMated, 10)).toMatchObject({ mate: 0, evalCp: CHECKMATE_CP })
+      expect(await engine.evaluateFen(whiteMated, 10)).toMatchObject({ mate: 0, evalCp: -CHECKMATE_CP })
     } finally {
       globalThis.Worker = originalWorker
     }

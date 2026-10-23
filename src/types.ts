@@ -24,7 +24,9 @@ export interface EvalResult {
   bestMove: string
   /**
    * Forced-mate distance when present, ALWAYS from White's perspective:
-   * positive = White mates in N, negative = Black mates in N.
+   * positive = White mates in N, negative = Black mates in N. 0 means the
+   * position is already checkmate — unsigned, so evalCp (±CHECKMATE_CP, see
+   * stockfishEngine.ts) says who won.
    */
   mate?: number
   /**
