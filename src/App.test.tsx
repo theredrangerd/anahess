@@ -459,6 +459,42 @@ describe('App — favorites', () => {
   })
 })
 
+describe('App — Back to games', () => {
+  beforeEach(() => {
+    vi.stubGlobal('Worker', RespondingFakeWorker)
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/back-to-games')])
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('returns to the same list, keeping its favorites filter', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+
+    const addFavorite = await screen.findByRole('button', { name: 'Add favorite' })
+    // Let the list's own favorites load (IndexedDB) land first, so it can't
+    // overwrite the toggle below.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    fireEvent.click(addFavorite)
+    await screen.findByRole('button', { name: 'Remove favorite' })
+    fireEvent.click(screen.getByRole('checkbox', { name: /favorites only/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+    await screen.findByText(/vs bob/i)
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /back to games/i }))
+
+    expect(await screen.findByRole('button', { name: 'Review' })).toBeTruthy()
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /favorites only/i }).checked).toBe(true)
+    expect(screen.queryByText(/vs bob/i)).toBeNull()
+  })
+})
+
 describe('App — deep link from the Chess.com review extension', () => {
   function setSearch(search: string) {
     window.history.replaceState({}, '', `/${search}`)
@@ -486,7 +522,8 @@ describe('App — deep link from the Chess.com review extension', () => {
 
     // Jumps straight into the game view — no manual search step, no game list shown.
     await screen.findByText(/vs bob/i)
-    expect(screen.queryByLabelText(/chess.com username/i)).toBeNull()
+    // The list stays mounted underneath (for an instant Back), but hidden.
+    expect(screen.queryByRole('textbox', { name: /chess.com username/i })).toBeNull()
   })
 
   it('falls back to the game list with a notice when the game ID is not found', async () => {

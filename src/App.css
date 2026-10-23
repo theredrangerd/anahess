@@ -24,6 +24,70 @@
   color: var(--color-accent-text);
 }
 
+/* Screen changes: each view (list or game) eases in as it appears. Short and
+   fade-led so it reads as continuity, not a page load. A [hidden] view is
+   display:none, so un-hiding the list restarts its animation too. */
+.view {
+  display: flex;
+  flex-direction: column;
+  animation: view-enter 0.2s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.view[hidden] {
+  display: none;
+}
+
+/* The board and panels arrive a beat after the header (once the saved game
+   or the parse is ready), so they fade in rather than popping. */
+.game-view {
+  animation: view-fade 0.18s ease-out both;
+}
+
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes view-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Pressed feedback on the buttons that change screens or act on the board,
+   so a click registers the instant it lands. */
+.back-button,
+.game-card-review,
+.reveal-button {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.back-button:active,
+.game-card-review:active,
+.reveal-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view,
+  .game-view {
+    animation: none;
+  }
+
+  .back-button,
+  .game-card-review {
+    transition: none;
+  }
+
+  .back-button:active,
+  .game-card-review:active,
+  .reveal-button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 .game-view {
   display: flex;
   flex-direction: row;
@@ -186,7 +250,6 @@
   border-radius: var(--radius);
   padding: 0 0.9rem;
   border: 1px solid transparent;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .reveal-button:disabled {
@@ -286,6 +349,10 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   padding: 0.5rem 0.75rem;
+  /* Long archives run to hundreds of cards; skip layout/paint for the ones
+     off screen so showing the list (e.g. coming back from a game) stays quick. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4.5rem;
 }
 
 .game-card-timecontrol {

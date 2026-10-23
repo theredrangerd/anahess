@@ -54,4 +54,20 @@ describe('pgnMoveCount', () => {
   it('returns 0 for a PGN with headers but no moves', () => {
     expect(pgnMoveCount('[Event "Aborted"]\n*')).toBe(0)
   })
+
+  it('counts a full PGN with headers', () => {
+    expect(pgnMoveCount(SAMPLE_PGN)).toBe(6)
+  })
+
+  it("ignores Chess.com's clock comments and black move numbers", () => {
+    const pgn = `[Event "Live Chess"]
+[Result "0-1"]
+
+1. e4 {[%clk 0:02:59.9]} 1... e5 {[%clk 0:02:58.1]} 2. Qh5 {[%clk 0:02:57]} 2... Nc6 3. Bc4 Nf6 4. Qxf7# 1-0`
+    expect(pgnMoveCount(pgn)).toBe(7)
+  })
+
+  it('counts castling, promotions, checks and annotations but not variations or NAGs', () => {
+    expect(pgnMoveCount('1.e4 e5 2.Nf3 (2.f4 exf4) Nc6 $1 3.O-O-O+ exd8=Q#!? *')).toBe(6)
+  })
 })

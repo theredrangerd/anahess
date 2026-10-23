@@ -42,17 +42,40 @@ export function parseGame(pgn: string): ParsedGame | null {
   }
 }
 
+// One SAN move (castling or a piece/pawn move), with optional check/mate
+// suffix and annotation glyphs like "!?".
+const SAN_TOKEN = /^(?:O-O(?:-O)?|[NBRQK]?[a-h]?[1-8]?x?[a-h][1-8](?:=[NBRQ])?)[+#]?[!?]*$/
+const RESULT_TOKEN = /^(?:1-0|0-1|1\/2-1\/2|\*)$/
+
 /**
- * Just the move count from a PGN — cheap enough to run per row in the game
- * list without the full per-ply FEN replay `parseGame` does. Returns 0 for
- * anything unparseable, same graceful-degradation contract as `parseGame`.
+ * Just the move count from a PGN, for the game list. Counts SAN tokens in the
+ * movetext instead of replaying the game through chess.js: the list shows a
+ * count for every game in the archive (often hundreds), and a full legality
+ * replay per game blocked the main thread for most of a second each time the
+ * list rendered. Chess.com's PGNs are already validated, so the count is the
+ * same. Returns 0 for anything that doesn't look like movetext, same
+ * graceful-degradation contract as `parseGame`.
  */
 export function pgnMoveCount(pgn: string): number {
-  const chess = new Chess()
-  try {
-    chess.loadPgn(pgn)
-  } catch {
-    return 0
+  const movetext = pgn
+    .replace(/^\s*\[[^\]]*\]\s*$/gm, ' ') // header tags
+    .replace(/\{[^}]*\}/g, ' ') // comments, incl. Chess.com's [%clk] stamps
+    .replace(/;[^\n]*/g, ' ') // rest-of-line comments
+    .replace(/\$\d+/g, ' ') // NAGs
+  // Side variations aren't part of the played game; strip innermost first.
+  let stripped = movetext
+  for (let prev = ''; prev !== stripped; ) {
+    prev = stripped
+    stripped = stripped.replace(/\([^()]*\)/g, ' ')
   }
-  return chess.history().length
+
+  let count = 0
+  for (const raw of stripped.split(/\s+/)) {
+    // Move numbers can be glued to the move ("1.e4") or stand alone ("1...").
+    const token = raw.replace(/^\d+\.+/, '')
+    if (!token || RESULT_TOKEN.test(token)) continue
+    if (!SAN_TOKEN.test(token)) return 0
+    count++
+  }
+  return count
 }
