@@ -507,15 +507,243 @@
   color: var(--color-text-muted);
 }
 
+/* The panel is a stack: a progress line while analyzing, how the game went,
+   then the card for the viewed move and the mistake navigation. */
+.coaching-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.coaching-panel p {
+  margin: 0;
+}
+
+.coaching-empty {
+  font-family: var(--font-serif);
+  font-style: italic;
+}
+
+/* Previous/next mistake: quiet outline buttons, the same family as the move
+   controls under the board, with the count between them. */
+.mistake-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.mistake-nav button {
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background: transparent;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.7rem;
+}
+
+.mistake-nav button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.mistake-nav button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mistake-nav button:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
+}
+
+.mistake-nav-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+/* Eval graph. Cream under the curve, walnut above, the same split as the
+   eval bar, so the two read as one thing. Dragging across it scrubs through
+   the game, so let the browser keep vertical scrolling for itself. */
+.eval-graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.eval-graph-black { fill: var(--eval-bar-black); }
+.eval-graph-white { fill: var(--eval-bar-white); }
+
+.eval-graph-even {
+  stroke: var(--color-accent);
+  stroke-opacity: 0.5;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.eval-graph-dot {
+  stroke: var(--eval-bar-black);
+  stroke-width: 1.2;
+}
+
+.eval-graph-marker {
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.eval-graph-here {
+  fill: var(--color-accent);
+  stroke: var(--eval-bar-white);
+  stroke-width: 1.5;
+}
+
 .coaching-panel .summary {
   font-family: var(--font-serif);
   font-style: italic;
+  line-height: 1.55;
   color: var(--color-text);
-  margin: 0 0 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.coaching-panel .move-explanation {
-  margin: 0;
+/* Move card. The left spine carries the verdict colour (the same --move-tone
+   as the title), so severity reads before any text does. */
+.move-card {
+  --move-tone: var(--color-text-muted);
+  border-left: 4px solid var(--move-tone);
+  padding: 0.15rem 0 0.15rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  color: var(--color-text);
+}
+
+.move-card-brilliant { --move-tone: var(--color-tag-brilliant); }
+.move-card-best { --move-tone: var(--color-tag-best); }
+.move-card-excellent { --move-tone: var(--color-tag-excellent); }
+.move-card-good { --move-tone: var(--color-tag-good); }
+.move-card-inaccuracy { --move-tone: var(--color-tag-inaccuracy); }
+.move-card-mistake { --move-tone: var(--color-tag-mistake); }
+.move-card-blunder { --move-tone: var(--color-tag-blunder); }
+
+.move-card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.move-card-badge {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.move-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.move-card-move {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.15rem;
+}
+
+.move-card-tag {
+  color: var(--move-tone);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.move-card-loss {
+  margin-left: auto;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--move-tone);
+  border: 1px solid var(--move-tone);
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+}
+
+.move-card-body {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  line-height: 1.55;
+  max-width: 46ch;
+}
+
+.move-card-motif {
+  align-self: flex-start;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--move-tone);
+  background: color-mix(in srgb, var(--move-tone) 14%, transparent);
+  border-radius: 999px;
+  padding: 0.15rem 0.65rem;
+}
+
+.move-card-better {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.75rem;
+}
+
+.move-card-better-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.move-card-better-move strong {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+}
+
+.coaching-panel .move-card-better-reason {
+  margin-top: 0.15rem;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.move-card-play {
+  flex: none;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.9rem;
+}
+
+.move-card-play:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.move-card-play:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.move-card-play:focus-visible {
+  outline: 2px solid var(--color-accent-text);
+  outline-offset: 2px;
 }
 
 .username-form {

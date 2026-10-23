@@ -2,6 +2,7 @@
 // Pure helpers for arrow-key move navigation, kept separate from the
 // keydown-listener wiring in App.tsx so the logic itself is unit-testable.
 import type { GameTree } from '../types'
+import { getMainlinePath } from './gameTree'
 
 /**
  * True when `target` is something the user is typing into, so a global
@@ -52,4 +53,56 @@ export function nextNodeForKey(key: string, tree: GameTree, currentNodeId: strin
   if (key === 'ArrowUp') return tree.rootId
   if (key === 'ArrowDown') return lastDescendant(tree, currentNodeId)
   return null
+}
+
+const REVIEWABLE_TAGS = new Set(['inaccuracy', 'mistake', 'blunder'])
+
+/**
+ * Ids of the mainline moves worth reviewing — inaccuracies, mistakes and
+ * blunders — in game order. With a `color`, only that side's moves, so a
+ * player stepping through "my mistakes" doesn't land on the opponent's.
+ */
+export function mistakeNodeIds(tree: GameTree, color: 'white' | 'black' | null): string[] {
+  return getMainlinePath(tree)
+    .filter((node, ply) => {
+      if (color && (ply % 2 === 0) !== (color === 'white')) return false
+      return node.coached !== undefined && REVIEWABLE_TAGS.has(node.coached.tag)
+    })
+    .map((node) => node.id)
+}
+
+/** Index along the mainline of `nodeId`, or of the mainline move a variation branches from. */
+function mainlineAnchor(tree: GameTree, nodeId: string, order: Map<string, number>): number {
+  let node = tree.nodes[nodeId]
+  while (!node.isMainline && node.parentId) node = tree.nodes[node.parentId]
+  return order.get(node.id) ?? -1
+}
+
+function mainlineOrder(tree: GameTree): Map<string, number> {
+  return new Map(getMainlinePath(tree).map((node, i) => [node.id, i]))
+}
+
+/**
+ * The next (`direction` 1) or previous (-1) mistake from where the player
+ * is. From inside a variation that branched off a mistake, "previous"
+ * returns to that mistake itself. Null when there isn't one that way.
+ */
+export function adjacentMistake(
+  tree: GameTree,
+  mistakeIds: string[],
+  currentNodeId: string,
+  direction: 1 | -1
+): string | null {
+  const order = mainlineOrder(tree)
+  const here = mainlineAnchor(tree, currentNodeId, order)
+  const positions = mistakeIds.map((id) => ({ id, index: order.get(id) ?? -1 }))
+  if (direction === 1) return positions.find((m) => m.index > here)?.id ?? null
+  const before = positions.filter((m) => m.index < here || (m.index === here && m.id !== currentNodeId))
+  return before.length ? before[before.length - 1].id : null
+}
+
+/** 1-based place of the current move among `mistakeIds`, or null when it isn't one of them. */
+export function mistakePosition(mistakeIds: string[], currentNodeId: string): number | null {
+  const i = mistakeIds.indexOf(currentNodeId)
+  return i === -1 ? null : i + 1
 }

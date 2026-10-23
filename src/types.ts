@@ -51,10 +51,8 @@ export interface EvalResult {
 
 export type MoveTag = 'book' | 'brilliant' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder'
 
-export interface CoachedMove {
+export interface CoachedMove extends MoveCoaching {
   ply: number
-  tag: MoveTag
-  explanation: string
 }
 
 export interface GameSummary {
@@ -70,9 +68,33 @@ export interface AnalysisProgress {
   total: number
 }
 
+/** A named pattern behind a mistake. Stable ids: they're stored with saved games. */
+export type MotifId =
+  | 'undefended-piece'
+  | 'attacked-by-cheaper-piece'
+  | 'fork'
+  | 'missed-fork'
+  | 'back-rank-mate'
+  | 'missed-mate'
+
 export interface MoveCoaching {
   tag: MoveTag
+  /** One-string version of the feedback; all that games analyzed before the structured fields existed have. */
   explanation: string
+  /** What goes wrong (or what the move achieves), in one plain sentence. */
+  headline?: string
+  /** The engine's move instead (SAN), for inaccuracies, mistakes and blunders. */
+  bestMove?: string
+  /** Why that move was better, when the engine's line shows it. */
+  bestReason?: string
+  /** Pawns of advantage the move gave up. Absent for mates and stalemates, where it isn't meaningful. */
+  lossPawns?: number
+  /** Set when the move allowed a forced mate in this many moves. */
+  mateIn?: number
+  /** The named pattern behind the mistake, when one was confirmed. */
+  motif?: MotifId
+  /** Square of the piece the opponent's reply takes, for the board's red ring. */
+  threatSquare?: string
 }
 
 export interface MoveNode {

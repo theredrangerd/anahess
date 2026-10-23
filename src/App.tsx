@@ -2,10 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchRecentGames } from './lib/chesscomApi'
 import { parseGame } from './lib/gameParser'
-import { coachGame, coachMove } from './lib/coachingEngine'
+import { coachGame, coachMove, toMoveCoaching } from './lib/coachingEngine'
+import { describeSavedGame } from './lib/gameStory'
 import { StockfishEngine } from './lib/stockfishEngine'
 import { isMobile, analysisDepthFor } from './lib/mobile'
-import { isEditableTarget, nextNodeForKey } from './lib/moveNavigation'
+import { isEditableTarget, nextNodeForKey, mistakeNodeIds, adjacentMistake, mistakePosition } from './lib/moveNavigation'
 import { describeTermination, outcomeForPlayer, playerColor, opponentUsername, OUTCOME_LABEL } from './lib/gameResult'
 import { checkmatedKingSquare } from './lib/evalBar'
 import { soundAssetsForNode } from './lib/moveSound'
@@ -34,6 +35,7 @@ import { EvalBar } from './components/EvalBar'
 import { MoveList } from './components/MoveList'
 import { MoveControls } from './components/MoveControls'
 import { CoachingPanel } from './components/CoachingPanel'
+import { EvalGraph } from './components/EvalGraph'
 import { IconBest, IconHint, IconMuted, IconSound } from './components/icons'
 import type { ChesscomGame, GameTree, GameSummary, AnalysisProgress, MoveNode, EvalResult } from './types'
 
@@ -245,8 +247,12 @@ export default function App() {
       if (saved) {
         setTree(saved.tree)
         setCurrentNodeId(saved.tree.rootId)
-        setSummary(saved.summary)
-        setGameSummaries((prev) => ({ ...prev, [game.url]: saved.summary }))
+        // Games saved before the game story existed get one built from the
+        // evals they already carry.
+        const story = describeSavedGame(saved.tree, boardOrientationRef.current)
+        const loaded = saved.summary && story ? { ...saved.summary, summaryText: story } : saved.summary
+        setSummary(loaded)
+        setGameSummaries((prev) => ({ ...prev, [game.url]: loaded }))
         return
       }
 
@@ -299,11 +305,11 @@ export default function App() {
           setTree((prev) => {
             if (!prev?.nodes[nodeId]) return prev
             const withEval = attachEval(prev, nodeId, result)
-            return attachCoaching(withEval, nodeId, { tag: coached.tag, explanation: coached.explanation })
+            return attachCoaching(withEval, nodeId, toMoveCoaching(coached))
           })
         })
         if (cancelled) return
-        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly, rootEval)
+        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly, rootEval, boardOrientationRef.current)
         analysisRunningRef.current = false
         setSummary(s)
         setGameSummaries((prev) => ({ ...prev, [game.url]: s }))
@@ -434,10 +440,7 @@ export default function App() {
         before: prev.nodes[parentId]?.fen,
         after: node.fen,
       })
-      const withCoaching = attachCoaching(withEval, node.id, {
-        tag: coached.tag,
-        explanation: coached.explanation,
-      })
+      const withCoaching = attachCoaching(withEval, node.id, toMoveCoaching(coached))
       persistGame(gameUrl, gamePgn, withCoaching, summary)
       return withCoaching
     })
@@ -574,6 +577,17 @@ export default function App() {
     [tree, currentNodeId]
   )
 
+  // For a viewed mistake: an arrow for the move the engine wanted instead,
+  // drawn from the position before the mistake (the parent's board).
+  const betterMoveArrow = useMemo((): [string, string] | undefined => {
+    if (!tree || !currentNodeId) return undefined
+    const node = tree.nodes[currentNodeId]
+    const parent = node.parentId ? tree.nodes[node.parentId] : undefined
+    if (!node.coached?.bestMove || !parent) return undefined
+    const attempt = tryMoveSan(parent.fen, node.coached.bestMove)
+    return attempt ? [attempt.from, attempt.to] : undefined
+  }, [tree, currentNodeId])
+
   // Opening name is a pure function of the mainline SAN sequence — no
   // engine needed, so it's available immediately, before/without analysis.
   const opening = useMemo(() => {
@@ -587,6 +601,15 @@ export default function App() {
   const selectedGame = selectedIndex !== null ? games[selectedIndex] : null
   const boardOrientation: 'white' | 'black' = selectedGame ? playerColor(selectedGame, username.trim()) : 'white'
   const selectedGameOutcome = selectedGame ? outcomeForPlayer(selectedGame, username.trim()) : null
+  // The searched player's own inaccuracies/mistakes/blunders, in game order,
+  // for the card's previous/next mistake buttons.
+  const myMistakeIds = useMemo(
+    () => (tree ? mistakeNodeIds(tree, boardOrientation) : []),
+    [tree, boardOrientation]
+  )
+  const prevMistakeId = tree && currentNodeId ? adjacentMistake(tree, myMistakeIds, currentNodeId, -1) : null
+  const nextMistakeId = tree && currentNodeId ? adjacentMistake(tree, myMistakeIds, currentNodeId, 1) : null
+
 
   useEffect(() => {
     boardOrientationRef.current = boardOrientation
@@ -639,6 +662,8 @@ export default function App() {
                     checkmateSquare={checkmateSquare ?? undefined}
                     badgeSquare={badgeSquare}
                     badgeTag={currentCoaching?.tag}
+                    arrow={betterMoveArrow}
+                    threatSquare={currentCoaching?.threatSquare}
                   />
                 </div>
                 <div className="board-toolbar">
@@ -685,6 +710,26 @@ export default function App() {
                 <CoachingPanel
                   summary={summary}
                   currentMoveTag={currentCoaching}
+                  san={currentNodeId ? tree.nodes[currentNodeId].san : null}
+                  ply={currentNodeId ? getPath(tree, currentNodeId).length - 2 : null}
+                  mistakes={{
+                    total: myMistakeIds.length,
+                    position: currentNodeId ? mistakePosition(myMistakeIds, currentNodeId) : null,
+                    onPrev: prevMistakeId ? () => selectNode(prevMistakeId) : undefined,
+                    onNext: nextMistakeId ? () => selectNode(nextMistakeId) : undefined,
+                  }}
+                  viewerColor={boardOrientation}
+                  renderGraph={(variant) => (
+                    <EvalGraph
+                      tree={tree}
+                      currentNodeId={currentNodeId}
+                      onSelectNode={selectNode}
+                      playerColor={boardOrientation}
+                      variant={variant}
+                    />
+                  )}
+                  onPlayBest={revealBestMove}
+                  playBestBusy={revealingBestMove}
                   analysisProgress={analysisProgress}
                   engineUnavailable={engineUnavailable}
                 />

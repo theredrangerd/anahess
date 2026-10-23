@@ -1,9 +1,12 @@
-import type { EvalResult, CoachedMove, GameSummary, MoveTag } from '../types'
+import type { EvalResult, CoachedMove, GameSummary, MoveTag, MoveCoaching } from '../types'
 import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
 import { Chess } from 'chess.js'
 import { isMaterialSacrifice, maxMaterialLossAlongLine } from './material'
 import { isKnownOpeningLine } from './openings'
+import { cpToWinPercent, whiteWinPercent } from './winPercent'
+import { describeGame } from './gameStory'
+import { moveFacts } from './moveFacts'
 
 const BOOK_PLY_COUNT = 8
 // Within BOOK_PLY_COUNT, a move costing this many win% points or more (the
@@ -103,30 +106,6 @@ const ALTERNATIVE_LINE_PLIES = [3]
 // material, and a hung piece that still costs this much is an active error.
 const BLUNDER_MIN_WIN_LOSS = 15
 
-// Centipawns don't map linearly onto practical winning chances: the gap
-// between +50 and -100 is the difference between "slightly better" and
-// "slightly worse", while the same 150cp gap between +900 and +750 is
-// meaningless — both are just "totally winning". A flat cp threshold treats
-// those two cases identically, which is wrong in both directions (too
-// lenient deep in a winning position, too strict near equality). Converting
-// through win probability first (same logistic curve Lichess uses for its
-// accuracy/win% stat) fixes that. Coefficient/formula: standard
-// centipawn-to-win% conversion, from White's perspective.
-function cpToWinPercent(cp: number): number {
-  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1)
-}
-
-/**
- * White's win probability (0-100) for an eval. A forced mate counts as a
- * certain result: a mate position's evalCp isn't meaningful, so without
- * this, throwing away a forced mate could read as no loss at all. (mate 0 —
- * already checkmated — has no sign, so it falls back to evalCp.)
- */
-function whiteWinPercent(e: EvalResult): number {
-  if (e.mate !== undefined && e.mate !== 0) return e.mate > 0 ? 100 : 0
-  return cpToWinPercent(e.evalCp)
-}
-
 /** Win probability (0-100) from the perspective of whoever is about to move. */
 function moverWinPercent(evalCp: number, whiteToMove: boolean): number {
   const whiteWinPercent = cpToWinPercent(evalCp)
@@ -215,7 +194,13 @@ function explanationFor(
   return `${san}: ${phrasing} (about ${pawnsLost} pawns lost)`
 }
 
-function buildSummary(coachedMoves: CoachedMove[], moves: string[], evals: EvalResult[]): GameSummary {
+function buildSummary(
+  coachedMoves: CoachedMove[],
+  moves: string[],
+  evals: EvalResult[],
+  rootEval?: EvalResult,
+  playerColor?: 'white' | 'black'
+): GameSummary {
   const blunders = coachedMoves.filter((m) => m.tag === 'blunder').length
   const mistakes = coachedMoves.filter((m) => m.tag === 'mistake').length
   const inaccuracies = coachedMoves.filter((m) => m.tag === 'inaccuracy').length
@@ -225,10 +210,13 @@ function buildSummary(coachedMoves: CoachedMove[], moves: string[], evals: EvalR
   if (mistakes > 0) parts.push(`${mistakes} mistake${mistakes === 1 ? '' : 's'}`)
   if (inaccuracies > 0) parts.push(`${inaccuracies} inaccurac${inaccuracies === 1 ? 'y' : 'ies'}`)
 
-  const summaryText =
+  // How the game went, from the eval line; the plain counts are only the
+  // fallback for a game too short (or too unanalyzed) to have a shape.
+  const counts =
     parts.length === 0
       ? 'Clean game — no notable blunders, mistakes, or inaccuracies flagged!'
       : `${parts.join(', ')} this game — let's look at those.`
+  const summaryText = describeGame({ moves, evals, rootEval, coachedMoves, playerColor }) ?? counts
 
   return { blunders, mistakes, inaccuracies, summaryText, accuracy: computeAccuracy(moves, evals) }
 }
@@ -337,7 +325,54 @@ export function coachMove(
   const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial || handedOverMate || stalemated)
 
   const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
-  return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn, stalemated) }
+  const explanation = explanationFor(tag, san, ply, loss, mateIn, stalemated)
+  const isBadMove = tag === 'inaccuracy' || tag === 'mistake' || tag === 'blunder'
+
+  const facts = moveFacts({
+    san,
+    color: moverColor,
+    fenBefore,
+    bestMove: prevEval?.bestMove,
+    bestLine: prevEval?.pv,
+    moverMateBefore:
+      prevEval?.mate !== undefined ? (whiteToMove ? prevEval.mate : -prevEval.mate) : undefined,
+    replyLine: currentEval.pv,
+    isBadMove,
+  })
+  // tagForLoss never returns 'book' (that's decided up top), so the cast is safe.
+  const phrasing = pickPhrasing(tag as Exclude<MoveTag, 'book'>, ply)
+  const headline =
+    isBadMove && mateIn !== undefined
+      ? `This lets {opp} force checkmate in ${mateIn}${facts.backRankMate ? ' — a back-rank mate: {my} king has no escape squares' : ''}.`
+      : isBadMove && stalemated
+        ? 'This is stalemate — it throws away the win.'
+        : (facts.headline ?? phrasing)
+
+  const coached: CoachedMove = { ply, tag, explanation, headline }
+  if (isBadMove) {
+    if (prevEval?.bestMove && prevEval.bestMove !== san) coached.bestMove = prevEval.bestMove
+    if (facts.bestReason) coached.bestReason = facts.bestReason
+    if (facts.motif) coached.motif = facts.motif
+    if (facts.threatSquare) coached.threatSquare = facts.threatSquare
+    if (mateIn !== undefined) coached.mateIn = mateIn
+    else if (!stalemated) coached.lossPawns = Math.max(0, Math.round(loss / 10) / 10)
+  }
+  return coached
+}
+
+/** The per-move fields the game tree stores (everything but the ply, which is its position). */
+export function toMoveCoaching(coached: CoachedMove): MoveCoaching {
+  return {
+    tag: coached.tag,
+    explanation: coached.explanation,
+    headline: coached.headline,
+    bestMove: coached.bestMove,
+    bestReason: coached.bestReason,
+    lossPawns: coached.lossPawns,
+    mateIn: coached.mateIn,
+    motif: coached.motif,
+    threatSquare: coached.threatSquare,
+  }
 }
 
 /**
@@ -352,7 +387,9 @@ export function coachGame(
   evals: EvalResult[],
   fenAtPly?: string[],
   /** Eval of the starting position, if known — what the first move is judged against. */
-  rootEval?: EvalResult
+  rootEval?: EvalResult,
+  /** The searched player's color — lets the game summary speak to them ("you"). */
+  playerColor?: 'white' | 'black'
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
   const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
     coachMove(ply, san, ply === 0 ? rootEval : evals[ply - 1], evals[ply], {
@@ -363,5 +400,5 @@ export function coachGame(
     })
   )
 
-  return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals) }
+  return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals, rootEval, playerColor) }
 }

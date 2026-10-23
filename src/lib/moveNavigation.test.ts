@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { isEditableTarget, nextNodeForKey } from './moveNavigation'
-import { createTreeFromMainline, addMove, getMainlinePath } from './gameTree'
+import { isEditableTarget, nextNodeForKey, mistakeNodeIds, adjacentMistake, mistakePosition } from './moveNavigation'
+import { createTreeFromMainline, addMove, getMainlinePath, attachCoaching } from './gameTree'
+import type { GameTree, MoveTag } from '../types'
 
 const FEN_1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
 const FEN_2 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
@@ -100,5 +101,73 @@ describe('isEditableTarget', () => {
 
   it('returns false for null', () => {
     expect(isEditableTarget(null)).toBe(false)
+  })
+})
+
+describe('mistake navigation', () => {
+  // Eight plies: White's moves are plies 0,2,4,6 and Black's are 1,3,5,7.
+  const moves = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'd6']
+  const fens = moves.map(() => FEN_1)
+
+  function treeWithTags(tags: Record<number, MoveTag>): GameTree {
+    let tree = createTreeFromMainline(moves, fens)
+    const mainline = getMainlinePath(tree)
+    for (const [ply, tag] of Object.entries(tags)) {
+      tree = attachCoaching(tree, mainline[Number(ply)].id, { tag, explanation: 'x' })
+    }
+    return tree
+  }
+
+  it("lists only the chosen side's inaccuracies, mistakes and blunders, in order", () => {
+    const tree = treeWithTags({ 0: 'good', 2: 'mistake', 3: 'blunder', 4: 'inaccuracy', 6: 'best' })
+    const mainline = getMainlinePath(tree)
+    expect(mistakeNodeIds(tree, 'white')).toEqual([mainline[2].id, mainline[4].id])
+    expect(mistakeNodeIds(tree, 'black')).toEqual([mainline[3].id])
+    expect(mistakeNodeIds(tree, null)).toEqual([mainline[2].id, mainline[3].id, mainline[4].id])
+  })
+
+  it('ignores moves that have not been coached yet', () => {
+    const tree = treeWithTags({ 2: 'mistake' })
+    expect(mistakeNodeIds(tree, 'white')).toHaveLength(1)
+  })
+
+  it('steps to the next and previous mistake from anywhere on the mainline', () => {
+    const tree = treeWithTags({ 2: 'mistake', 4: 'blunder', 6: 'inaccuracy' })
+    const mainline = getMainlinePath(tree)
+    const ids = mistakeNodeIds(tree, 'white')
+    expect(adjacentMistake(tree, ids, tree.rootId, 1)).toBe(mainline[2].id)
+    expect(adjacentMistake(tree, ids, mainline[2].id, 1)).toBe(mainline[4].id)
+    expect(adjacentMistake(tree, ids, mainline[3].id, 1)).toBe(mainline[4].id)
+    expect(adjacentMistake(tree, ids, mainline[4].id, -1)).toBe(mainline[2].id)
+    expect(adjacentMistake(tree, ids, mainline[5].id, -1)).toBe(mainline[4].id)
+  })
+
+  it('returns null past either end', () => {
+    const tree = treeWithTags({ 2: 'mistake', 4: 'blunder' })
+    const mainline = getMainlinePath(tree)
+    const ids = mistakeNodeIds(tree, 'white')
+    expect(adjacentMistake(tree, ids, mainline[2].id, -1)).toBeNull()
+    expect(adjacentMistake(tree, ids, mainline[4].id, 1)).toBeNull()
+    expect(adjacentMistake(tree, [], tree.rootId, 1)).toBeNull()
+  })
+
+  it('places a variation at the mainline move it branches from', () => {
+    const tree = treeWithTags({ 2: 'mistake', 4: 'blunder' })
+    const mainline = getMainlinePath(tree)
+    const ids = mistakeNodeIds(tree, 'white')
+    // A variation played from the position before the mistake (a sibling of mainline[2]).
+    const { tree: withVariation, nodeId } = addMove(tree, mainline[1].id, 'Nc3', FEN_AFTER_C5)
+    // It branches from the position just before the first mistake, so that mistake is next.
+    expect(adjacentMistake(withVariation, ids, nodeId, -1)).toBeNull()
+    expect(adjacentMistake(withVariation, ids, nodeId, 1)).toBe(mainline[2].id)
+    // Branching off the mistake itself (a child of mainline[2]) — previous returns to it.
+    const { tree: t2, nodeId: child } = addMove(tree, mainline[2].id, 'Nc6', FEN_AFTER_C5)
+    expect(adjacentMistake(t2, ids, child, -1)).toBe(mainline[2].id)
+  })
+
+  it('reports where the current move sits among the mistakes', () => {
+    const ids = ['a', 'b', 'c']
+    expect(mistakePosition(ids, 'b')).toBe(2)
+    expect(mistakePosition(ids, 'zzz')).toBeNull()
   })
 })

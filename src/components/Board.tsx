@@ -1,5 +1,6 @@
 // src/components/Board.tsx
 import { Chessboard } from 'react-chessboard'
+import type { Square } from 'chess.js'
 import type { MoveTag } from '../types'
 
 interface BoardProps {
@@ -15,6 +16,10 @@ interface BoardProps {
   badgeSquare?: string
   /** Tag of the currently-viewed move; selects which badge icon renders at badgeSquare. */
   badgeTag?: MoveTag
+  /** The better move for the viewed mistake, drawn as an arrow from → to. */
+  arrow?: [string, string]
+  /** Square of the piece the opponent's reply takes, ringed in red. */
+  threatSquare?: string
 }
 
 // Board square colors are constant across light/dark theme — like a physical
@@ -22,6 +27,8 @@ interface BoardProps {
 const LIGHT_SQUARE = '#f3e7d8'
 const DARK_SQUARE = '#b9835f'
 const HIGHLIGHT_SQUARE = 'rgba(224, 117, 79, 0.55)' // --color-accent, translucent
+const ARROW_COLOR = 'rgba(46, 140, 78, 0.85)' // green: the move to play instead
+const THREAT_RING = 'inset 0 0 0 4px rgba(196, 46, 46, 0.9)' // red ring: the piece that's about to be taken
 const CHECKMATE_SQUARE = 'rgba(196, 46, 46, 0.65)' // distinct red, doesn't collide with the accent-colored highlight
 
 // Chess.com's own move-quality badge icons (used with permission — same
@@ -61,6 +68,8 @@ export function Board({
   checkmateSquare,
   badgeSquare,
   badgeTag,
+  arrow,
+  threatSquare,
 }: BoardProps) {
   const squareStyles: Record<string, Record<string, string | number>> = {}
   if (highlightSquare) {
@@ -82,6 +91,11 @@ export function Board({
         : {}),
     }
   }
+  // A ring (box-shadow), not a fill, so it sits on top of the move-quality
+  // tint and badge when the taken piece is the one that just moved.
+  if (threatSquare) {
+    squareStyles[threatSquare] = { ...squareStyles[threatSquare], boxShadow: THREAT_RING }
+  }
   // Checkmate wins the square's background if it happens to coincide with
   // highlightSquare or badgeSquare — applied last so it always overwrites.
   if (checkmateSquare) {
@@ -99,6 +113,8 @@ export function Board({
         customLightSquareStyle={{ backgroundColor: LIGHT_SQUARE }}
         customDarkSquareStyle={{ backgroundColor: DARK_SQUARE }}
         customSquareStyles={Object.keys(squareStyles).length > 0 ? squareStyles : undefined}
+        customArrows={arrow ? [arrow as [Square, Square]] : undefined}
+        customArrowColor={ARROW_COLOR}
       />
     </div>
   )

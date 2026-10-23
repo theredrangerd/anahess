@@ -136,4 +136,31 @@ describe('Board', () => {
     // The badge icon itself should still render alongside the checkmate color.
     expect(styles.e4.backgroundImage).toContain('best.png')
   })
+
+  it('draws no arrow unless one is given', () => {
+    render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} />)
+    expect(mockChessboardProps.customArrows).toBeUndefined()
+  })
+
+  it('draws the better-move arrow from the first square to the second', () => {
+    render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} arrow={['g1', 'f3']} />)
+    expect(mockChessboardProps.customArrows).toEqual([['g1', 'f3']])
+  })
+
+  it('rings the threatened square without replacing the move-quality tint or badge', () => {
+    render(
+      <Board
+        fen={START_FEN}
+        interactive
+        onMoveAttempt={() => false}
+        badgeSquare="e4"
+        badgeTag="mistake"
+        threatSquare="e4"
+      />
+    )
+    const styles = mockChessboardProps.customSquareStyles as Record<string, Record<string, string>>
+    expect(styles.e4.boxShadow).toContain('inset')
+    expect(styles.e4.backgroundImage).toContain('mistake.png')
+    expect(styles.e4.backgroundColor).toBeTruthy()
+  })
 })

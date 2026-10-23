@@ -141,7 +141,7 @@ describe('App — variation moves are judged from the right side', () => {
     // The fake scores +0.77 for the side to move: +0.77 before 2.d4, -0.77 after — a loss
     // for White. Judged as if Black had moved, it would read as a gain and say nothing.
     await waitFor(() => {
-      expect(document.querySelector('.move-explanation')?.textContent).toMatch(/about 1\.5 pawns lost/)
+      expect(document.querySelector('.move-card-loss')?.textContent).toBe('−1.5')
     })
   })
 })
@@ -219,7 +219,7 @@ describe('App — progressive analysis', () => {
     await act(async () => {
       HoldingFakeWorker.release()
     })
-    await screen.findByText(/no notable blunders/i)
+    await waitFor(() => expect(screen.queryByText(/analyzing/i)).toBeNull())
   })
 
   it("judges a variation move against its parent's eval even when the batch hasn't reached the parent yet", async () => {
@@ -245,7 +245,7 @@ describe('App — progressive analysis', () => {
     // -0.77 after it. Judged against the real parent eval that's ~1.5 pawns lost; against a
     // missing one (treated as 0.00) it would read ~0.8.
     fireEvent.click(screen.getByRole('button', { name: '3. Bc4' }))
-    await waitFor(() => expect(document.querySelector(".move-explanation")?.textContent).toMatch(/about 1\.5 pawns lost/))
+    await waitFor(() => expect(document.querySelector('.move-card-loss')?.textContent).toBe('−1.5'))
   })
 
   it('keeps a variation played mid-analysis once the analysis finishes', async () => {
@@ -265,7 +265,7 @@ describe('App — progressive analysis', () => {
     await act(async () => {
       HoldingFakeWorker.release()
     })
-    await screen.findByText(/no notable blunders/i)
+    await waitFor(() => expect(screen.queryByText(/analyzing/i)).toBeNull())
 
     expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
   })
