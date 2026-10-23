@@ -45,14 +45,39 @@ const GENERIC_TEMPLATES: Record<Exclude<MoveTag, 'book'>, string[]> = {
 // letting a plan slip) and doesn't mean anything was concretely given away;
 // bucketing that as 'blunder' overloads the word and makes it fire on nearly
 // every game. Without a hung piece, even a huge swing tops out at 'mistake'.
-function tagForLoss(loss: number, isBestMove: boolean, isBrilliant: boolean, hangsMaterial: boolean): MoveTag {
+//
+// The hung piece alone isn't enough either: hangsMaterial only sees that
+// material vanished across the move pair, not whether THIS move caused it.
+// When the loss was already forced (a rook attacked by a checking bishop that
+// falls whichever way the king steps), every legal move "hangs" it — but the
+// eval before the move already priced that in, so `loss` (measured against
+// the best available move) stays small. Requiring a real eval loss as well
+// means a move is only a blunder if a clearly better option existed.
+//
+// `winLoss` is in win-percentage points (see cpToWinPercent), not
+// centipawns: near equality these cutoffs land close to the old flat
+// 20/50/100cp ones, but they get more forgiving as the position becomes
+// lopsided, where the same centipawns matter far less.
+function tagForLoss(
+  winLoss: number,
+  isBestMove: boolean,
+  isBrilliant: boolean,
+  hangsMaterial: boolean,
+  handedOverMate: boolean
+): MoveTag {
   if (isBestMove) return isBrilliant ? 'brilliant' : 'best'
-  if (hangsMaterial) return 'blunder'
-  if (loss >= 100) return 'mistake'
-  if (loss >= 50) return 'inaccuracy'
-  if (loss >= 20) return 'good'
+  if (hangsMaterial && (winLoss >= BLUNDER_MIN_WIN_LOSS || handedOverMate)) return 'blunder'
+  if (winLoss >= 10) return 'mistake'
+  if (winLoss >= 5) return 'inaccuracy'
+  if (winLoss >= 2) return 'good'
   return isBrilliant ? 'brilliant' : 'excellent'
 }
+
+// Minimum win% loss (vs the best move) for a hung piece to count as a
+// blunder — about 170cp near equality. Below a minor piece's ~300cp on
+// purpose: the engine often finds a little compensation for dropped
+// material, and a hung piece that still costs this much is an active error.
+const BLUNDER_MIN_WIN_LOSS = 15
 
 // Centipawns don't map linearly onto practical winning chances: the gap
 // between +50 and -100 is the difference between "slightly better" and
@@ -65,6 +90,17 @@ function tagForLoss(loss: number, isBestMove: boolean, isBrilliant: boolean, han
 // centipawn-to-win% conversion, from White's perspective.
 function cpToWinPercent(cp: number): number {
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1)
+}
+
+/**
+ * White's win probability (0-100) for an eval. A forced mate counts as a
+ * certain result: a mate position's evalCp isn't meaningful, so without
+ * this, throwing away a forced mate could read as no loss at all. (mate 0 —
+ * already checkmated — has no sign, so it falls back to evalCp.)
+ */
+function whiteWinPercent(e: EvalResult): number {
+  if (e.mate !== undefined && e.mate !== 0) return e.mate > 0 ? 100 : 0
+  return cpToWinPercent(e.evalCp)
 }
 
 /** Win probability (0-100) from the perspective of whoever is about to move. */
@@ -188,6 +224,11 @@ export function coachMove(
   const whiteToMove = ply % 2 === 0
   const prevEvalCp = prevEval?.evalCp ?? 0
   const loss = centipawnLoss(prevEvalCp, currentEval.evalCp, whiteToMove)
+  // How many win% points the move cost the mover — what the tag is based on
+  // (see tagForLoss); `loss` in cp is still used for the explanation text.
+  const prevWhiteWin = prevEval ? whiteWinPercent(prevEval) : 50
+  const whiteWinSwing = whiteWinPercent(currentEval) - prevWhiteWin
+  const winLoss = whiteToMove ? -whiteWinSwing : whiteWinSwing
   // `mate` is White-perspective (see EvalResult). After White's move, a
   // negative mate means Black now has a forced mate; after Black's move, a
   // positive mate means White now has one. Either way the mover handed the
@@ -196,9 +237,12 @@ export function coachMove(
   // concretely hanging on THIS move, which isn't the "active mistake" the
   // blunder tag is for (see tagForLoss). It still feeds isBrilliant (a sac
   // that gets you mated isn't brilliant) and the mate-in-N explanation text.
-  const missedMate =
-    currentEval.mate !== undefined &&
-    ((whiteToMove && currentEval.mate < 0) || (!whiteToMove && currentEval.mate > 0))
+  const opponentMates = (e: EvalResult | undefined) =>
+    e?.mate !== undefined && ((whiteToMove && e.mate < 0) || (!whiteToMove && e.mate > 0))
+  const missedMate = opponentMates(currentEval)
+  // Only "handed over" if the opponent didn't already have a forced mate
+  // before this move — when every move gets mated, none of them caused it.
+  const handedOverMate = missedMate && !opponentMates(prevEval)
   // currentEval describes the position AFTER this move, so its bestMove is
   // advice for the opponent. The move the engine wanted played AT this ply
   // is the bestMove of the position BEFORE it: prevEval.
@@ -207,7 +251,7 @@ export function coachMove(
   // the mover's own material position actually get worse, not just the eval?
   const hangsMaterial = isMaterialSacrifice(fenBefore, fenAfterReply, whiteToMove ? 'w' : 'b')
   const isBrilliant = hangsMaterial && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
-  const tag: MoveTag = tagForLoss(loss, isBestMove, isBrilliant, hangsMaterial)
+  const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial, handedOverMate)
 
   const mateIn = missedMate ? Math.abs(currentEval.mate!) : undefined
   return { ply, tag, explanation: explanationFor(tag, san, ply, loss, mateIn) }

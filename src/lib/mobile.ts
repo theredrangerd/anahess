@@ -1,4 +1,7 @@
-const DESKTOP_DEPTH = 12
+// 16 rather than 12: depth 12 misjudged real moves badly enough to mis-tag
+// them (e.g. a sound Bxf7+ as a 'mistake'). The extra time is tolerable
+// because moves can be reviewed as soon as each is analyzed (see App.tsx).
+const DESKTOP_DEPTH = 16
 const MOBILE_DEPTH = 8
 const MOBILE_MAX_WIDTH = 768
 

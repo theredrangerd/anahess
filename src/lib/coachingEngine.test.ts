@@ -54,6 +54,64 @@ describe('coachGame', () => {
     expect(summary.blunders).toBe(1)
   })
 
+  it('does not tag a blunder when material drops but the move barely lost eval (loss already forced)', () => {
+    // Real game (Italian, 11...Bxf2+ 12.Kf1 Bxe1): after Bxf2+ the e1 rook is lost whichever
+    // way White's king goes — Kh1 allows ...Bxe1 just the same. The engine's eval before the
+    // move already priced that in (-6.54), and Kf1 only cost ~30cp more. The rook vanishing
+    // two plies later isn't something Kf1 did. Evals are the app's actual depth-12 output.
+    const fenBefore = 'r1bq3r/pppp1Bkp/2n5/8/4n3/1Q3N2/P4bPP/RN2R1K1 w - - 0 12'
+    const fenAfterReply = 'r1bq3r/pppp1Bkp/2n5/8/4n3/1Q3N2/P5PP/RN2bK2 w - - 0 13'
+    const prevEval: EvalResult = { evalCp: -654, bestMove: 'Kh1', secondBestEvalCp: -686 }
+    const currentEval: EvalResult = { evalCp: -684, bestMove: 'Bxe1' }
+    const move = coachMove(22, 'Kf1', prevEval, currentEval, fenBefore, fenAfterReply)
+    // Already lost at -6.5, so 30cp more is under 1 win% point: excellent (chess.com agrees).
+    expect(move.tag).toBe('excellent')
+  })
+
+  it('tags a hung piece that costs a moderate amount of eval as a mistake, not a blunder', () => {
+    // Material drops by a rook, but the engine says the move only cost 150cp versus the best
+    // alternative — compensation or an already-bad position — so it's not a blunder.
+    const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'e4' }
+    const currentEval: EvalResult = { evalCp: -130, bestMove: 'e5' }
+    const move = coachMove(8, 'Nf3', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_ROOK_GONE_FEN)
+    expect(move.tag).toBe('mistake')
+  })
+
+  it('does not tag a blunder for a hung piece when the opponent already had a forced mate', () => {
+    // Every move gets mated — the mate wasn't handed over by THIS move, so even with material
+    // dropping it isn't a blunder.
+    const FULL_MATERIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    const WHITE_ROOK_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1'
+    const prevEval: EvalResult = { evalCp: -2000, bestMove: 'Kh1', mate: -4 }
+    const currentEval: EvalResult = { evalCp: -2000, bestMove: 'Qh2', mate: -3 }
+    const move = coachMove(8, 'Kf1', prevEval, currentEval, FULL_MATERIAL_FEN, WHITE_ROOK_GONE_FEN)
+    expect(move.tag).not.toBe('blunder')
+  })
+
+  it('judges loss in win% terms: a ~60cp drop while already +3 is only good, not an inaccuracy', () => {
+    // Real game, 9.Bxf7+ at depth 18: +3.24 before, +2.67 after. At +3 White wins either
+    // way — that 57cp barely moves the needle (~4 win% points), unlike 57cp near equality.
+    const prevEval: EvalResult = { evalCp: 324, bestMove: 'Bxg7' }
+    const currentEval: EvalResult = { evalCp: 267, bestMove: 'Kf8' }
+    expect(coachMove(16, 'Bxf7+', prevEval, currentEval).tag).toBe('good')
+  })
+
+  it('still tags the same ~60cp drop near equality as an inaccuracy', () => {
+    const prevEval: EvalResult = { evalCp: 30, bestMove: 'Nc3' }
+    const currentEval: EvalResult = { evalCp: -30, bestMove: 'e5' }
+    expect(coachMove(16, 'a3', prevEval, currentEval).tag).toBe('inaccuracy')
+  })
+
+  it('treats throwing away a forced mate for a merely winning position as a big loss', () => {
+    // White had mate in 3; after the move the engine says just +4. Raw cp can't express
+    // that (mate positions don't carry a meaningful evalCp), but win% can: 100% -> ~81%.
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'Qh7+', mate: 3 }
+    const currentEval: EvalResult = { evalCp: 400, bestMove: 'Kf8' }
+    expect(coachMove(16, 'Qd3', prevEval, currentEval).tag).toBe('mistake')
+  })
+
   it('tags a ~150cp swing after book as a mistake (White move, eval drops)', () => {
     const moves = [...Array(8).fill('e4'), 'Nf3', 'e4']
     const evals = evalSeq([...Array(8).fill(20), -130, -130])
