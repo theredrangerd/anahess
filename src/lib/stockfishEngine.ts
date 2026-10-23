@@ -264,6 +264,13 @@ export class StockfishEngine {
     // `position` has no engine response at all — fire-and-forget it rather
     // than awaiting a matching line that will never arrive.
     if (!this.worker) throw new Error('Stockfish worker unavailable')
+    // Clear the engine's hash table first so every search starts fresh. It
+    // otherwise carries over from earlier searches, so a position's eval
+    // depended on what happened to be analyzed before it — one variation
+    // explored mid-analysis changed nearly every later mainline eval and
+    // flipped tags. ~30% slower per search; worth it for repeatable results.
+    // Like `position`, no response to wait for.
+    this.worker.postMessage('ucinewgame')
     this.worker.postMessage(`position fen ${fen}`)
     const lines = await this.send(`go depth ${depth}`, (line) => line.startsWith('bestmove'))
 

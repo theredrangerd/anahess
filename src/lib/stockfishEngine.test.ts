@@ -347,6 +347,62 @@ describe('StockfishEngine on an already-checkmated position', () => {
   })
 })
 
+describe('StockfishEngine search independence', () => {
+  // Records every command, answering each `go depth` straight away.
+  class RecordingFakeWorker {
+    static commands: string[] = []
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      RecordingFakeWorker.commands.push(command)
+      if (!command.startsWith('go depth')) return
+      const info = { data: 'info depth 10 score cp 10 pv e2e4' } as MessageEvent
+      const bestmove = { data: 'bestmove e2e4' } as MessageEvent
+      queueMicrotask(() => {
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      })
+    }
+    terminate(): void {}
+  }
+
+  it('clears engine state before every search, so a result never depends on earlier searches', async () => {
+    // Without this, the engine's hash table carries over between positions: analyzing one
+    // extra position mid-game (a variation) changed 21 of 22 later evals and flipped tags.
+    const originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = RecordingFakeWorker
+    RecordingFakeWorker.commands = []
+    try {
+      const engine = new StockfishEngine()
+      const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+      await engine.analyzeGame([fen, fen], 10)
+      await engine.evaluateFen(fen, 10)
+
+      const searchCommands = RecordingFakeWorker.commands.filter((c) => !c.startsWith('setoption'))
+      expect(searchCommands).toEqual([
+        'ucinewgame',
+        `position fen ${fen}`,
+        'go depth 10',
+        'ucinewgame',
+        `position fen ${fen}`,
+        'go depth 10',
+        'ucinewgame',
+        `position fen ${fen}`,
+        'go depth 10',
+      ])
+    } finally {
+      globalThis.Worker = originalWorker
+    }
+  })
+})
+
 describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
   // Records every `position`/`go` command sent, and holds each `go depth`
   // response back until the test explicitly releases it (resolveNext) —
@@ -407,6 +463,7 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       // any position/go.
       expect(worker.sentCommands).toEqual([
         'setoption name MultiPV value 2',
+        'ucinewgame',
         `position fen ${fen1}`,
         'go depth 10',
       ])
@@ -417,8 +474,10 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
         'setoption name MultiPV value 2',
+        'ucinewgame',
         `position fen ${fen1}`,
         'go depth 10',
+        'ucinewgame',
         `position fen ${fen2}`,
         'go depth 10',
       ])
@@ -455,6 +514,7 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
         'setoption name MultiPV value 2',
+        'ucinewgame',
         `position fen ${fenBackground1}`,
         'go depth 10',
       ])
@@ -465,8 +525,10 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
         'setoption name MultiPV value 2',
+        'ucinewgame',
         `position fen ${fenBackground1}`,
         'go depth 10',
+        'ucinewgame',
         `position fen ${fenUrgent}`,
         'go depth 10',
       ])
@@ -476,10 +538,13 @@ describe('StockfishEngine serializes overlapping evaluateFen calls', () => {
       await flushMicrotasks()
       expect(worker.sentCommands).toEqual([
         'setoption name MultiPV value 2',
+        'ucinewgame',
         `position fen ${fenBackground1}`,
         'go depth 10',
+        'ucinewgame',
         `position fen ${fenUrgent}`,
         'go depth 10',
+        'ucinewgame',
         `position fen ${fenBackground2}`,
         'go depth 10',
       ])
