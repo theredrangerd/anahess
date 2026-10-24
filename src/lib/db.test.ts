@@ -1,13 +1,15 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { getItem, setItem, deleteItem, getAllKeys, STORES } from './db'
 
-afterEach(async () => {
-  await new Promise<void>((resolve, reject) => {
+function deleteDb(): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     const req = indexedDB.deleteDatabase('anahess')
     req.onsuccess = () => resolve()
     req.onerror = () => reject(req.error)
   })
-})
+}
+
+afterEach(deleteDb)
 
 describe('db', () => {
   it('returns undefined for a key that was never set', async () => {
@@ -113,5 +115,57 @@ describe('db', () => {
     expect(await getItem(STORES.GAMES, 'game-1')).toEqual({ pgn: 'kept' })
     await setItem(STORES.EVALS, 'some-fen|16', { evalCp: 12, bestMove: 'e4' })
     expect(await getItem(STORES.EVALS, 'some-fen|16')).toEqual({ evalCp: 12, bestMove: 'e4' })
+  })
+
+  it('opens one connection and reuses it across calls', async () => {
+    // Start from no connection: deleting the database makes the shared one close itself.
+    await deleteDb()
+    const open = vi.spyOn(indexedDB, 'open')
+    try {
+      await setItem(STORES.GAMES, 'a', 1)
+      await setItem(STORES.EVALS, 'b', 2)
+      await Promise.all([getItem(STORES.GAMES, 'a'), getItem(STORES.EVALS, 'b'), getAllKeys(STORES.GAMES)])
+      expect(open).toHaveBeenCalledTimes(1)
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('does not block deleteDatabase, and reconnects afterwards', async () => {
+    await setItem(STORES.GAMES, 'game-1', { pgn: 'x' })
+    // Would hang forever if the shared connection stayed open.
+    await deleteDb()
+    expect(await getItem(STORES.GAMES, 'game-1')).toBeUndefined()
+    await setItem(STORES.GAMES, 'game-2', { pgn: 'y' })
+    expect(await getItem(STORES.GAMES, 'game-2')).toEqual({ pgn: 'y' })
+  })
+
+  it('lets another connection upgrade the database', async () => {
+    await setItem(STORES.GAMES, 'game-1', { pgn: 'x' })
+    const upgraded = await new Promise<number>((resolve, reject) => {
+      const req = indexedDB.open('anahess', 4)
+      req.onsuccess = () => {
+        const version = req.result.version
+        req.result.close()
+        resolve(version)
+      }
+      req.onerror = () => reject(req.error)
+      req.onblocked = () => reject(new Error('upgrade was blocked by the shared connection'))
+    })
+    expect(upgraded).toBe(4)
+  })
+
+  it('forgets a failed open and tries again on the next call', async () => {
+    await deleteDb()
+    const open = vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      throw new Error('storage unavailable')
+    })
+    try {
+      await expect(getItem(STORES.GAMES, 'k')).rejects.toThrow('storage unavailable')
+      await setItem(STORES.GAMES, 'k', 1)
+      expect(await getItem(STORES.GAMES, 'k')).toBe(1)
+    } finally {
+      open.mockRestore()
+    }
   })
 })

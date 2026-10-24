@@ -3,10 +3,12 @@
 // just enough for gamePersistence.ts, countryLookup.ts, favorites.ts and
 // evalCache.ts to get/set/delete/list values by key across a handful of
 // named object stores. No library dependency; IndexedDB's callback API is
-// small enough to wrap directly. Each call opens its own connection and closes it once
-// the transaction completes, rather than keeping a connection open —
-// simpler than pooling, and avoids leaving a dangling connection that
-// would block a later `deleteDatabase` (e.g. in tests).
+// small enough to wrap directly. One connection is opened lazily and shared
+// by every call (opening is the slow part, and the eval cache alone makes
+// several calls per analyzed move). It never blocks anyone else: it closes
+// itself the moment another tab wants to upgrade the database or a
+// `deleteDatabase` (e.g. in tests) is requested, and the next call simply
+// opens a fresh one.
 
 const DB_NAME = 'anahess'
 // Bumped whenever a store is added; onupgradeneeded below only creates the
@@ -22,7 +24,25 @@ export const STORES = {
 
 export type StoreName = (typeof STORES)[keyof typeof STORES]
 
-function openDb(): Promise<IDBDatabase> {
+/** The shared connection (or the open still in progress); null when there is none. */
+let dbPromise: Promise<IDBDatabase> | null = null
+
+function getDb(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise
+  const promise: Promise<IDBDatabase> = openDb(() => {
+    if (dbPromise === promise) dbPromise = null
+  })
+  dbPromise = promise
+  // A failed open (blocked upgrade, storage unavailable) must not stick:
+  // forget it so the next call tries again.
+  promise.catch(() => {
+    if (dbPromise === promise) dbPromise = null
+  })
+  return promise
+}
+
+/** `onGone` runs when the connection is closed from outside and must no longer be reused. */
+function openDb(onGone: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION)
     request.onupgradeneeded = () => {
@@ -52,7 +72,13 @@ function openDb(): Promise<IDBDatabase> {
       settled = true
       // Let a newer version's upgrade (from another tab) through rather
       // than blocking it for as long as this connection is open.
-      db.onversionchange = () => db.close()
+      db.onversionchange = () => {
+        db.close()
+        onGone()
+      }
+      // The browser can also drop a connection on its own (storage cleared,
+      // quota eviction) — same treatment.
+      db.onclose = onGone
       resolve(db)
     }
     request.onerror = () => {
@@ -67,16 +93,25 @@ async function withStore<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>
 ): Promise<T> {
-  const db = await openDb()
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(storeName, mode)
-      const request = run(tx.objectStore(storeName))
-      tx.oncomplete = () => resolve(request.result)
-      tx.onerror = () => reject(tx.error)
-    })
-  } finally {
-    db.close()
+  // One retry: the shared connection can be closed (another tab upgrading,
+  // a deleteDatabase) in the gap between getDb() and starting the
+  // transaction, which throws InvalidStateError. The retry opens a fresh one.
+  for (let attempt = 0; ; attempt++) {
+    const pending = getDb()
+    const db = await pending
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(storeName, mode)
+        const request = run(tx.objectStore(storeName))
+        tx.oncomplete = () => resolve(request.result)
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'))
+      })
+    } catch (error) {
+      const closedUnderUs = error instanceof DOMException && error.name === 'InvalidStateError'
+      if (!closedUnderUs || attempt > 0) throw error
+      if (dbPromise === pending) dbPromise = null
+    }
   }
 }
 
