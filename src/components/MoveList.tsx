@@ -1,4 +1,5 @@
 // src/components/MoveList.tsx
+import { useEffect, useRef } from 'react'
 import type { ReactElement } from 'react'
 import type { GameTree, MoveNode } from '../types'
 import { getPath } from '../lib/gameTree'
@@ -7,6 +8,8 @@ interface MoveListProps {
   tree: GameTree
   currentNodeId: string
   onSelectNode: (nodeId: string) => void
+  /** A single scrolling strip instead of the full wrapped record. */
+  compact?: boolean
 }
 
 const TAG_CLASS: Record<string, string> = {
@@ -82,6 +85,29 @@ function renderLine(
   return items
 }
 
-export function MoveList({ tree, currentNodeId, onSelectNode }: MoveListProps) {
-  return <ol className="move-list">{renderLine(tree, tree.rootId, currentNodeId, onSelectNode)}</ol>
+export function MoveList({ tree, currentNodeId, onSelectNode, compact = false }: MoveListProps) {
+  const listRef = useRef<HTMLOListElement>(null)
+
+  // Keep the viewed move in sight inside the list's own scroll area (never
+  // scrolling the page): centered along the strip, nearest-edge in the record.
+  useEffect(() => {
+    const list = listRef.current
+    const current = list?.querySelector<HTMLElement>('button.current')
+    if (!list || !current) return
+    const listBox = list.getBoundingClientRect()
+    const box = current.getBoundingClientRect()
+    if (compact) {
+      list.scrollLeft += box.left - listBox.left - (listBox.width - box.width) / 2
+    } else if (box.top < listBox.top) {
+      list.scrollTop += box.top - listBox.top - 8
+    } else if (box.bottom > listBox.bottom) {
+      list.scrollTop += box.bottom - listBox.bottom + 8
+    }
+  }, [currentNodeId, compact])
+
+  return (
+    <ol ref={listRef} className={`move-list${compact ? ' move-list--compact' : ''}`}>
+      {renderLine(tree, tree.rootId, currentNodeId, onSelectNode)}
+    </ol>
+  )
 }

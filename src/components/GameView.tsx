@@ -53,6 +53,9 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
   const [parseError, setParseError] = useState(false)
   const [highlightSquare, setHighlightSquare] = useState<string | null>(null)
   const [revealingBestMove, setRevealingBestMove] = useState(false)
+  // The viewer's choice to open the full record while reviewing; any move
+  // change closes it again (see the effect below).
+  const [recordPinnedOpen, setRecordPinnedOpen] = useState(false)
   const [soundMuted, setSoundMutedState] = useState(() => isSoundMuted())
 
   const boardOrientation: 'white' | 'black' = playerColor(game, username.trim())
@@ -556,8 +559,24 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
   const nextMistakeId = tree && currentNodeId ? adjacentMistake(tree, myMistakeIds, currentNodeId, 1) : null
 
   useEffect(() => {
+    setRecordPinnedOpen(false)
+  }, [currentNodeId])
+
+  useEffect(() => {
     boardOrientationRef.current = boardOrientation
   }, [boardOrientation])
+
+  // Two stages: at the starting position the game record has the side to
+  // itself; once the viewer steps into the game it shrinks to a strip and the
+  // feedback takes over. Opening it again (or returning to the start) restores it.
+  const reviewing = !!tree && currentNodeId !== tree.rootId
+  const recordExpanded = !reviewing || recordPinnedOpen
+  const analyzing = analysisProgress !== null && analysisProgress.completed < analysisProgress.total
+  const recordStatus = engineUnavailable
+    ? 'Engine analysis unavailable — board replay still works.'
+    : analyzing
+      ? `${analysisProgress.phase === 'deep' ? 'Analyzing deeper: move ' : 'Analyzing move '}${analysisProgress.completed}/${analysisProgress.total}…`
+      : summary?.summaryText ?? 'Step through the game to see feedback on each move.'
 
   // The header comes straight from the Chess.com game, so it renders at
   // once; only the board and panels wait for the tree to load.
@@ -642,8 +661,34 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
               </div>
             </div>
           </div>
-          <div className="side-panels">
-            <MoveList tree={tree} currentNodeId={currentNodeId} onSelectNode={selectNode} />
+          <div className="side-panels" data-stage={reviewing ? 'review' : 'record'}>
+            <section className="record" aria-label="Game record">
+              <div className="record-header">
+                {/* While reviewing, the feedback card carries the progress line itself. */}
+                <p className="record-status" aria-live="polite">
+                  {reviewing ? '' : recordStatus}
+                </p>
+                {reviewing && (
+                  <button
+                    type="button"
+                    className="record-toggle"
+                    aria-expanded={recordExpanded}
+                    onClick={() => setRecordPinnedOpen((open) => !open)}
+                  >
+                    {recordExpanded ? 'Collapse' : 'All moves'}
+                  </button>
+                )}
+              </div>
+              <MoveList
+                tree={tree}
+                currentNodeId={currentNodeId}
+                onSelectNode={selectNode}
+                compact={!recordExpanded}
+              />
+            </section>
+            <div className="coaching-slot" aria-hidden={!reviewing}>
+              <div className="coaching-slot-inner">
+            {reviewing && (
             <CoachingPanel
               summary={summary}
               currentMoveTag={currentCoaching}
@@ -670,6 +715,9 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
               analysisProgress={analysisProgress}
               engineUnavailable={engineUnavailable}
             />
+            )}
+              </div>
+            </div>
           </div>
         </div>
       )}

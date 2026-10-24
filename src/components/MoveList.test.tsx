@@ -44,4 +44,14 @@ describe('MoveList', () => {
     expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'd5' })).toBeTruthy()
   })
+
+  it('renders as a compact single-row strip when asked', () => {
+    const tree = createTreeFromMainline(['e4', 'e5'], [FEN_1, FEN_2])
+    const { container, rerender } = render(
+      <MoveList tree={tree} currentNodeId={tree.rootId} onSelectNode={vi.fn()} />
+    )
+    expect(container.querySelector('.move-list--compact')).toBeNull()
+    rerender(<MoveList tree={tree} currentNodeId={tree.rootId} onSelectNode={vi.fn()} compact />)
+    expect(container.querySelector('.move-list--compact')).not.toBeNull()
+  })
 })
