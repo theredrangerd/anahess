@@ -288,6 +288,7 @@ describe('coachMove structured feedback', () => {
     )
     expect(coached.motif).toBe('back-rank-mate')
     expect(coached.mateIn).toBe(1)
+    expect(coached.mateLine).toEqual(['Rd1#'])
     expect(speak(coached.headline!, true)).toContain('back-rank mate')
   })
 

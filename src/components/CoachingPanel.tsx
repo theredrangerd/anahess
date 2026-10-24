@@ -1,5 +1,5 @@
 // src/components/CoachingPanel.tsx
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { speak } from '../lib/voice'
 import type { GameSummary, MoveCoaching, AnalysisProgress, MoveTag, MotifId } from '../types'
 
@@ -61,6 +61,30 @@ function formatLoss(coaching: MoveCoaching): string | null {
   return `−${coaching.lossPawns.toFixed(1)}`
 }
 
+/** "4. Qh5 Nf6 5. Qxf7#" — SAN moves numbered from the ply the first one is played on. */
+function numberedLine(sans: string[], startPly: number): string {
+  return sans
+    .map((san, i) => {
+      const ply = startPly + i
+      if (ply % 2 === 0) return `${Math.floor(ply / 2) + 1}. ${san}`
+      return i === 0 ? `${Math.floor(ply / 2) + 1}… ${san}` : san
+    })
+    .join(' ')
+}
+
+/** A "show the mate" toggle that reveals the engine's mating moves. */
+function MateSequence({ label, sans, startPly }: { label: string; sans: string[]; startPly: number }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mate-sequence">
+      <button type="button" className="mate-sequence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide' : 'Show'} {label} {open ? '▴' : '▾'}
+      </button>
+      {open && <p className="mate-sequence-moves">{numberedLine(sans, startPly)}</p>}
+    </div>
+  )
+}
+
 function MoveCard({
   coaching,
   san,
@@ -100,6 +124,9 @@ function MoveCard({
       ) : (
         body && <p className="move-card-body move-explanation">{body}</p>
       )}
+      {coaching.mateLine && ply !== null && ply !== undefined && (
+        <MateSequence key={`m${ply}`} label="the mate" sans={coaching.mateLine} startPly={ply + 1} />
+      )}
       {coaching.motif && <p className="move-card-motif">{MOTIF_LABEL[coaching.motif]}</p>}
       {coaching.bestMove && (
         <div className="move-card-better">
@@ -109,6 +136,9 @@ function MoveCard({
             </p>
             {coaching.bestReason && (
               <p className="move-card-better-reason">{speak(coaching.bestReason, viewerMadeTheMove)}</p>
+            )}
+            {coaching.bestMateLine && ply !== null && ply !== undefined && (
+              <MateSequence key={`b${ply}`} label="the mating line" sans={coaching.bestMateLine} startPly={ply} />
             )}
           </div>
           {onPlayBest && (
@@ -148,7 +178,10 @@ export function CoachingPanel({
     <div className="coaching-panel">
       {analyzing && (
         <p className="analysis-progress">
-          Analyzing move {analysisProgress.completed}/{analysisProgress.total}…
+          {/* The deep pass revisits moves that already show a tag, so it
+              says it's refining them rather than starting over. */}
+          {analysisProgress.phase === 'deep' ? 'Analyzing deeper: move ' : 'Analyzing move '}
+          {analysisProgress.completed}/{analysisProgress.total}…
         </p>
       )}
       {/* How the game went is the opening read, shown before any move is

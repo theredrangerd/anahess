@@ -50,6 +50,19 @@ function playLine(fen: string, moves: string[], maxPlies: number): Step[] {
   return steps
 }
 
+/**
+ * The line as SAN from `fen`, cut off after the first checkmate (or where the
+ * engine's line runs out / turns illegal). Used to show a forced mate's moves.
+ */
+export function lineToSan(fen: string, moves: string[], maxPlies = 16): string[] {
+  const sans: string[] = []
+  for (const step of playLine(fen, moves, maxPlies)) {
+    sans.push(step.san)
+    if (step.san.endsWith('#')) break
+  }
+  return sans
+}
+
 /** How much `color` is up in material at `fen` versus the `baselineFen` position. */
 function gainSince(baselineFen: string, fen: string, color: Color): number {
   return materialBalance(fen, color) - materialBalance(baselineFen, color)

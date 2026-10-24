@@ -66,6 +66,12 @@ export interface GameSummary {
 export interface AnalysisProgress {
   completed: number
   total: number
+  /**
+   * Which pass of GameView's progressive analysis this counts: the quick
+   * shallow one that makes every move browsable, or the full-depth one that
+   * then replaces its evals and tags. Absent means a single plain pass.
+   */
+  phase?: 'preview' | 'deep'
 }
 
 /** A named pattern behind a mistake. Stable ids: they're stored with saved games. */
@@ -91,6 +97,10 @@ export interface MoveCoaching {
   lossPawns?: number
   /** Set when the move allowed a forced mate in this many moves. */
   mateIn?: number
+  /** The mating line the move allows (SAN, starting with the opponent's reply), as far as the engine's line shows. */
+  mateLine?: string[]
+  /** The mating line the engine's better move started (SAN, starting with that move), for a missed mate. */
+  bestMateLine?: string[]
   /** The named pattern behind the mistake, when one was confirmed. */
   motif?: MotifId
   /** Square of the piece the opponent's reply takes, for the board's red ring. */

@@ -1,6 +1,8 @@
 // src/lib/stockfishEngine.ts
 import { Chess } from 'chess.js'
 import type { EvalResult } from '../types'
+import { evalCache, withTimeout, CACHE_READ_TIMEOUT_MS, type EvalCache } from './evalCache'
+import { enginePoolSizeFor, isMobile } from './mobile'
 
 export interface AnalysisProgress {
   completed: number
@@ -125,29 +127,73 @@ export const CHECKMATE_CP = 100000
 /** Default timeout (ms) for a `send()` call awaiting a matching response. */
 const SEND_TIMEOUT_MS = 30000
 
+/** One engine worker in the pool, plus the bookkeeping that belongs to it alone. */
+interface EngineSlot {
+  worker: Worker
+  /** True while a search runs on this worker — it's never handed a second one at once. */
+  busy: boolean
+  // Reject of this worker's in-flight send(), so a worker-level error (which
+  // can happen at any time, not just mid-send) still surfaces as a rejection
+  // instead of leaving its search hanging. Per worker, so one worker's error
+  // rejects only its own search, never another worker's.
+  pendingReject: ((err: Error) => void) | null
+  /** Set once the worker is taken out of the pool (errored, timed out, or terminated). */
+  retired: boolean
+}
+
 /**
- * Wraps a single-threaded Stockfish WASM Web Worker behind a simple
- * promise-based API. Analyzes a game's FENs sequentially via an internal
- * queue and reports progress. If the worker fails to load, analyzeGame
- * rejects and callers (App.tsx) fall back to "engine analysis unavailable".
+ * The worker a search was given died (or was retired) before the search
+ * could finish. Not the search's own fault, so it's retried on another
+ * worker when there is one (see evaluate) rather than failed outright.
+ */
+class WorkerLostError extends Error {
+  constructor() {
+    super('Stockfish worker lost')
+  }
+}
+
+interface QueuedJob {
+  run: (slot: EngineSlot) => Promise<void>
+  fail: (err: Error) => void
+}
+
+export interface StockfishEngineOptions {
+  /** Workers to search on in parallel. Default: enginePoolSizeFor (see mobile.ts) for this device. */
+  poolSize?: number
+  /** Where finished searches are remembered (see evalCache.ts); null for none. Default: the app-wide evalCache. */
+  cache?: EvalCache | null
+}
+
+function defaultPoolSize(): number {
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined
+  return enginePoolSizeFor(isMobile(), cores)
+}
+
+/**
+ * Wraps a small pool of single-threaded Stockfish WASM Web Workers behind a
+ * simple promise-based API. Searches from every caller share one job queue,
+ * and each idle worker takes the next job, so a game's analysis runs on
+ * several cores at once. Finished searches are cached (see evalCache.ts).
+ * If no worker can be loaded, analyzeGame rejects and callers (GameView)
+ * fall back to "engine analysis unavailable".
  */
 export class StockfishEngine {
-  private worker: Worker | null = null
+  private slots: EngineSlot[] = []
+  // How many workers the pool may grow to. Shrinks when a worker errors
+  // (see spawnSlot) so a broken engine build isn't respawned over and over.
+  private maxWorkers: number
+  private cache: EvalCache | null
   private progressCb: ((p: AnalysisProgress) => void) | null = null
   private loadFailed = false
-  // Tracks the reject of whichever send() call is currently in flight, so a
-  // worker-level error (which can happen at any time, not just mid-send) can
-  // still surface as a rejection instead of leaving analyzeGame hanging.
-  private pendingReject: ((err: Error) => void) | null = null
+  private terminated = false
   // Stockfish only ever tracks one position/search at a time, so every
-  // evaluateFen call — analyzeGame's own sequential batch as well as any
-  // on-demand calls fired from outside it (variation moves played in quick
-  // succession, best-move/hint) — runs through this queue rather than
-  // talking to the worker directly. Without it, overlapping calls send
-  // interleaved "position"/"go" commands to the single shared worker, and
-  // since send()'s message listeners aren't correlated to a specific
-  // request, whichever call's listener happens to see a response line
-  // first claims it — corrupting or losing results for the others.
+  // search — analyzeGame's batch as well as any on-demand calls fired from
+  // outside it (variation moves played in quick succession, best-move/hint)
+  // — runs through this queue, and a worker only ever gets its next job
+  // once its current one is done. Without that, overlapping calls send
+  // interleaved "position"/"go" commands to the same worker, and since a
+  // worker's response lines carry no request id, whichever call's listener
+  // happens to see a line first claims it — corrupting or losing results.
   //
   // A plain FIFO isn't enough on its own, though: background analyze-as-
   // you-go calls (one per move, queued automatically) can pile up several
@@ -155,34 +201,21 @@ export class StockfishEngine {
   // user clicking best-move/hint right after shouldn't have to wait behind
   // all of them. `evaluateFenPriority` inserts at the FRONT of the queue
   // instead — jumping ahead of anything not yet started, but never
-  // touching whichever request is already mid-search (that's the same
+  // touching a search already running on a worker (that's the same
   // interleaving corruption this queue exists to prevent).
-  private queue: Array<() => Promise<void>> = []
-  private processingQueue = false
+  private queue: QueuedJob[] = []
 
-  private runQueued<T>(task: () => Promise<T>, priority: boolean): Promise<T> {
-    return new Promise((resolve, reject) => {
-      // Runs the task and only settles once it's actually done, so
-      // drainQueue's `await` below waits for one queued search to finish
-      // before starting the next.
-      const entry = () => task().then(resolve, reject)
-      if (priority) this.queue.unshift(entry)
-      else this.queue.push(entry)
-      void this.drainQueue()
-    })
+  constructor(options: StockfishEngineOptions = {}) {
+    this.maxWorkers = Math.max(1, Math.floor(options.poolSize ?? defaultPoolSize()))
+    this.cache = options.cache === undefined ? evalCache : options.cache
+    // Only the first worker starts up front; the rest spawn once there's
+    // queued work for them (see dispatch), so opening an already-analyzed
+    // saved game doesn't boot a whole pool of engines it never uses.
+    if (!this.spawnSlot()) this.loadFailed = true
   }
 
-  private async drainQueue(): Promise<void> {
-    if (this.processingQueue) return
-    this.processingQueue = true
-    while (this.queue.length > 0) {
-      const next = this.queue.shift()!
-      await next()
-    }
-    this.processingQueue = false
-  }
-
-  constructor() {
+  private spawnSlot(): EngineSlot | null {
+    let worker: Worker
     try {
       // The worker is a plain static asset in public/engine/, NOT a module in
       // Vite's graph — routing it through Vite caused the raw .ts source to be
@@ -193,20 +226,71 @@ export class StockfishEngine {
       // hash on this worker's own URL is the only override mechanism the
       // engine build exposes.
       workerUrl.hash = '/engine/stockfish-nnue-16-single.wasm'
-      this.worker = new Worker(workerUrl)
-      this.worker.onerror = () => {
-        this.pendingReject?.(new Error('Stockfish worker error'))
-        this.pendingReject = null
-      }
-      // MultiPV 2 so every search also reports the second-best line's eval —
-      // coachingEngine.ts uses the gap between the top two lines to tell a
-      // genuine sacrifice-among-good-options ('brilliant') apart from a
-      // flashy-looking move that was actually forced (see
-      // EvalResult.secondBestEvalCp). Set once, up front, rather than per
-      // search — cheap engine-wide option, no need to repeat it.
-      this.worker.postMessage('setoption name MultiPV value 2')
+      worker = new Worker(workerUrl)
     } catch {
-      this.loadFailed = true
+      // Can't make any more workers; settle for the ones already running.
+      this.maxWorkers = this.slots.length
+      return null
+    }
+    const slot: EngineSlot = { worker, busy: false, pendingReject: null, retired: false }
+    worker.onerror = () => {
+      if (slot.retired) return
+      const reject = slot.pendingReject
+      slot.pendingReject = null
+      // A worker error (script/WASM failed to load, engine crashed) leaves
+      // that worker unusable. Shrink the pool rather than spawn a
+      // replacement, which would most likely fail the same way. Marking it
+      // retired also covers a job that holds this worker but hasn't sent
+      // its search yet (see runEvaluateFen): it fails at once instead of
+      // posting to a dead worker and waiting out SEND_TIMEOUT_MS.
+      this.maxWorkers = Math.max(0, this.maxWorkers - 1)
+      this.retireSlot(slot)
+      reject?.(new WorkerLostError())
+    }
+    // MultiPV 2 so every search also reports the second-best line's eval —
+    // coachingEngine.ts uses the gap between the top two lines to tell a
+    // genuine sacrifice-among-good-options ('brilliant') apart from a
+    // flashy-looking move that was actually forced (see
+    // EvalResult.secondBestEvalCp). Set once per worker, up front, rather
+    // than per search — cheap engine-wide option, no need to repeat it.
+    worker.postMessage('setoption name MultiPV value 2')
+    this.slots.push(slot)
+    return slot
+  }
+
+  /** Takes a worker out of the pool for good. */
+  private retireSlot(slot: EngineSlot): void {
+    const index = this.slots.indexOf(slot)
+    if (index === -1) return
+    this.slots.splice(index, 1)
+    slot.retired = true
+    slot.worker.terminate()
+    if (this.slots.length === 0 && this.maxWorkers === 0) this.loadFailed = true
+    // Spawns a replacement if the pool may still grow, or fails what's
+    // queued if no worker is left to run it.
+    this.dispatch()
+  }
+
+  /** Hands queued jobs to idle workers, growing the pool up to maxWorkers as needed. */
+  private dispatch(): void {
+    while (this.queue.length > 0) {
+      let slot = this.slots.find((s) => !s.busy)
+      if (!slot && !this.terminated && this.slots.length < this.maxWorkers) slot = this.spawnSlot() ?? undefined
+      if (!slot) break
+      const claimed = slot
+      const job = this.queue.shift()!
+      claimed.busy = true
+      void job.run(claimed).finally(() => {
+        claimed.busy = false
+        this.dispatch()
+      })
+    }
+    if (this.queue.length > 0 && this.slots.length === 0) {
+      // Nothing will ever run these (terminated, or every worker failed).
+      const err = new Error(this.terminated ? 'Stockfish engine terminated' : 'Stockfish worker unavailable')
+      const stranded = this.queue
+      this.queue = []
+      stranded.forEach((job) => job.fail(err))
     }
   }
 
@@ -214,24 +298,23 @@ export class StockfishEngine {
     this.progressCb = cb
   }
 
-  /** Sends a UCI command and resolves with the response lines until `until` matches. */
-  private send(command: string, until: (line: string) => boolean): Promise<string[]> {
+  /** Sends a UCI command to one worker and resolves with its response lines until `until` matches. */
+  private send(slot: EngineSlot, command: string, until: (line: string) => boolean): Promise<string[]> {
     return new Promise((resolve, reject) => {
-      if (!this.worker) {
-        reject(new Error('Stockfish worker unavailable'))
+      // The listener lives on this slot's own worker, so only that worker's
+      // response lines ever reach it — other workers' searches can't be
+      // mistaken for this one's.
+      if (slot.retired) {
+        reject(new WorkerLostError())
         return
       }
-      // Captured so cleanup() always removes the listener from the worker it
-      // was actually added to, even if terminate() nulls out this.worker
-      // while this send() is still in flight (e.g. switching games mid-
-      // analysis) before the pending message/timeout fires.
-      const worker = this.worker
+      const worker = slot.worker
       const lines: string[] = []
       let timer: ReturnType<typeof setTimeout>
       const cleanup = () => {
         worker.removeEventListener('message', handleMessage)
         clearTimeout(timer)
-        if (this.pendingReject === rejectAndCleanup) this.pendingReject = null
+        if (slot.pendingReject === rejectAndCleanup) slot.pendingReject = null
       }
       const handleMessage = (event: MessageEvent<string>) => {
         lines.push(event.data)
@@ -246,8 +329,12 @@ export class StockfishEngine {
       }
       timer = setTimeout(() => {
         rejectAndCleanup(new Error(`Stockfish command "${command}" timed out`))
+        // The worker may still be mid-search, and its eventual `bestmove`
+        // would be taken as the answer to whatever it runs next. Replace it
+        // with a fresh one instead (retireSlot -> dispatch respawns).
+        this.retireSlot(slot)
       }, SEND_TIMEOUT_MS)
-      this.pendingReject = rejectAndCleanup
+      slot.pendingReject = rejectAndCleanup
       worker.addEventListener('message', handleMessage)
       worker.postMessage(command)
     })
@@ -255,13 +342,14 @@ export class StockfishEngine {
 
   /**
    * Evaluates a single position. Public so callers can analyze a
-   * hypothetical/variation move on demand (see App.tsx's analyze-as-you-go
-   * and best-move/hint handling), not just the sequential `analyzeGame`
-   * batch below. Queued behind anything already queued (see `queue`'s
-   * comment) so concurrent callers never talk to the worker at once.
+   * hypothetical/variation move on demand (see GameView's analyze-as-you-go
+   * and best-move/hint handling), not just the `analyzeGame` batch below.
+   * Answered from the cache when this position was already searched to
+   * this depth; otherwise queued behind anything already queued (see
+   * `queue`'s comment) so concurrent callers never share a worker at once.
    */
   evaluateFen(fen: string, depth: number): Promise<EvalResult> {
-    return this.runQueued(() => this.runEvaluateFen(fen, depth), false)
+    return this.evaluate(fen, depth, false)
   }
 
   /**
@@ -269,25 +357,110 @@ export class StockfishEngine {
    * started) instead of joining the back of it. For best-move/hint: a user
    * clicking that button shouldn't have to wait behind a backlog of
    * automatic analyze-as-you-go calls built up from quickly exploring a
-   * long line.
+   * long line, or behind the rest of a game's batch analysis.
    */
   evaluateFenPriority(fen: string, depth: number): Promise<EvalResult> {
-    return this.runQueued(() => this.runEvaluateFen(fen, depth), true)
+    return this.evaluate(fen, depth, true)
   }
 
-  private async runEvaluateFen(fen: string, depth: number): Promise<EvalResult> {
-    // `position` has no engine response at all — fire-and-forget it rather
-    // than awaiting a matching line that will never arrive.
-    if (!this.worker) throw new Error('Stockfish worker unavailable')
+  /**
+   * Queues the search synchronously, at call time — so back-to-back calls
+   * keep their order and a priority call is at the front the moment it's
+   * made — and looks the position up in the cache in parallel:
+   *  - a hit that lands while the job is still queued answers it right
+   *    there, without waiting behind the backlog or touching a worker;
+   *  - a job that reaches a worker first waits for its lookup there before
+   *    searching. Lookups are bounded (CACHE_READ_TIMEOUT_MS, then a miss),
+   *    so a slow or hung cache can only ever delay a search, never stall it.
+   */
+  private evaluate(fen: string, depth: number, priority: boolean): Promise<EvalResult> {
+    const cache = this.cache
+    const lookup: Promise<EvalResult | undefined> = cache
+      ? withTimeout(
+          // An injected cache might throw synchronously instead of rejecting.
+          Promise.resolve().then(() => cache.get(fen, depth)),
+          CACHE_READ_TIMEOUT_MS
+        )
+      : Promise.resolve(undefined)
+
+    return new Promise((resolve, reject) => {
+      const job: QueuedJob = {
+        // Only settles once the search is actually done, so the worker stays
+        // marked busy (see dispatch) for the whole of it.
+        run: async (slot) => {
+          try {
+            const hit = await lookup
+            if (hit) {
+              resolve(hit)
+              return
+            }
+            const result = await this.runEvaluateFen(slot, fen, depth)
+            cache?.set(fen, depth, result)
+            resolve(result)
+          } catch (err) {
+            if (err instanceof WorkerLostError && !this.terminated) {
+              // Its worker died under it: retry on another, ahead of anything
+              // not yet started (it had already reached the front once). If
+              // no worker is left, dispatch fails it instead.
+              this.queue.unshift(job)
+            } else {
+              reject(err)
+            }
+          }
+        },
+        fail: reject,
+      }
+      if (priority) this.queue.unshift(job)
+      else this.queue.push(job)
+      this.dispatch()
+      if (cache) {
+        void lookup.then((hit) => {
+          const index = this.queue.indexOf(job)
+          if (!hit || index === -1) return
+          this.queue.splice(index, 1)
+          resolve(hit)
+        })
+      }
+    })
+  }
+
+  /**
+   * True when every position already has a cached result at `depth`, i.e.
+   * analyzing them would need no engine search at all (see GameView, which
+   * then skips its quick preview pass). Checks the last position first: in
+   * a game not seen before, the opening is often cached from other games
+   * but the final position almost never is, so a miss shows up at once.
+   */
+  async isFullyCached(fens: string[], depth: number): Promise<boolean> {
+    const cache = this.cache
+    if (!cache || fens.length === 0) return false
+    // Bounded like every other lookup (see evaluate): a hung cache must not
+    // keep GameView from starting its analysis.
+    const lookup = (fen: string) =>
+      withTimeout(
+        Promise.resolve().then(() => cache.get(fen, depth)),
+        CACHE_READ_TIMEOUT_MS
+      )
+    if (!(await lookup(fens[fens.length - 1]))) return false
+    const hits = await Promise.all(fens.slice(0, -1).map(lookup))
+    return hits.every((hit) => hit !== undefined)
+  }
+
+  private async runEvaluateFen(slot: EngineSlot, fen: string, depth: number): Promise<EvalResult> {
+    // The worker can die while a job holding it waits on its cache lookup.
+    if (slot.retired) throw new WorkerLostError()
     // Clear the engine's hash table first so every search starts fresh. It
     // otherwise carries over from earlier searches, so a position's eval
     // depended on what happened to be analyzed before it — one variation
     // explored mid-analysis changed nearly every later mainline eval and
-    // flipped tags. ~30% slower per search; worth it for repeatable results.
-    // Like `position`, no response to wait for.
-    this.worker.postMessage('ucinewgame')
-    this.worker.postMessage(`position fen ${fen}`)
-    const lines = await this.send(`go depth ${depth}`, (line) => line.startsWith('bestmove'))
+    // flipped tags. ~30% slower per search; worth it for repeatable results,
+    // and with a pool it's what keeps a result independent of which worker
+    // ran it, and in what order — and so safe to cache.
+    // `ucinewgame` and `position` have no engine response at all — fire-and-
+    // forget them rather than awaiting a matching line that never arrives.
+    slot.worker.postMessage('ucinewgame')
+    slot.worker.postMessage(`position fen ${fen}`)
+    const lines = await this.send(slot, `go depth ${depth}`, (line) => line.startsWith('bestmove'))
 
     const {
       evalCp: rawCp,
@@ -311,31 +484,92 @@ export class StockfishEngine {
   }
 
   /**
-   * Analyzes each FEN in order, emitting progress after each ply. `onResult`
-   * hands over each ply's eval the moment it's ready, so callers can show
-   * the early moves while the rest of the game is still being analyzed.
+   * Analyzes every FEN, spread across the pool's workers. `onResult` hands
+   * over each ply's eval as soon as it — and every ply before it — is
+   * ready, so callers can show the early moves while the rest of the game
+   * is still being analyzed.
+   *
+   * Plies are started in order, but on several workers they can finish out
+   * of order; finished ones wait in `results` until the gap before them
+   * fills, and are then delivered (and counted in progress) strictly in ply
+   * order. Callers rely on that: coaching ply i needs ply i-1's eval.
+   *
+   * At most one ply per worker is queued at a time rather than the whole
+   * game at once, so an on-demand evaluateFen (a variation move) waits
+   * behind a few plies, not behind the rest of the game.
    */
   async analyzeGame(
     fenAtPly: string[],
     depth: number,
     onResult?: (index: number, result: EvalResult) => void
   ): Promise<EvalResult[]> {
-    if (this.loadFailed || !this.worker) {
+    if (this.loadFailed || this.terminated || this.maxWorkers === 0) {
       throw new Error('Stockfish engine unavailable')
     }
 
+    const total = fenAtPly.length
     const results: EvalResult[] = []
-    for (let i = 0; i < fenAtPly.length; i++) {
-      const result = await this.evaluateFen(fenAtPly[i], depth)
-      results.push(result)
-      onResult?.(i, result)
-      this.progressCb?.({ completed: i + 1, total: fenAtPly.length })
-    }
-    return results
+    const finished: boolean[] = Array.from({ length: total }, () => false)
+    if (total === 0) return results
+
+    return new Promise<EvalResult[]>((resolve, reject) => {
+      let nextToStart = 0
+      let delivered = 0
+      let inFlight = 0
+      let failed = false
+
+      const fail = (err: unknown) => {
+        if (failed) return
+        failed = true
+        reject(err)
+      }
+
+      const startMore = () => {
+        while (!failed && nextToStart < total && inFlight < Math.max(1, this.maxWorkers)) {
+          const i = nextToStart++
+          inFlight++
+          this.evaluateFen(fenAtPly[i], depth).then(
+            (result) => {
+              inFlight--
+              if (failed) return
+              results[i] = result
+              finished[i] = true
+              try {
+                while (delivered < total && finished[delivered]) {
+                  onResult?.(delivered, results[delivered])
+                  delivered++
+                  this.progressCb?.({ completed: delivered, total })
+                }
+              } catch (err) {
+                fail(err)
+                return
+              }
+              if (delivered === total) resolve(results)
+              else startMore()
+            },
+            (err) => {
+              inFlight--
+              fail(err)
+            }
+          )
+        }
+      }
+      startMore()
+    })
   }
 
+  /** Stops every worker. Searches still running or queued reject. */
   terminate(): void {
-    this.worker?.terminate()
-    this.worker = null
+    this.terminated = true
+    const slots = this.slots
+    this.slots = []
+    for (const slot of slots) {
+      const reject = slot.pendingReject
+      slot.pendingReject = null
+      slot.retired = true
+      slot.worker.terminate()
+      reject?.(new Error('Stockfish engine terminated'))
+    }
+    this.dispatch()
   }
 }

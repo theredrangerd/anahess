@@ -9,6 +9,15 @@ import type { ChesscomGame } from './types'
 
 vi.mock('./lib/chesscomApi', () => ({ fetchRecentGames: vi.fn() }))
 
+// Every test here opens the same few positions (1. e4 e5) against a fake
+// engine that answers them differently, so a shared eval cache would serve
+// one test's fake results to the next. The cache has its own tests
+// (evalCache.test.ts, stockfishEngine.test.ts); here every search is real.
+vi.mock('./lib/evalCache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lib/evalCache')>()),
+  evalCache: { get: async () => undefined, set: () => {} },
+}))
+
 beforeEach(() => {
   globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch
 })
@@ -149,9 +158,11 @@ describe('App — variation moves are judged from the right side', () => {
 describe('App — progressive analysis', () => {
   // Answers only the first `answerFirst` searches straight away; every later
   // one is held until release() — simulating a batch analysis that's still
-  // grinding through the rest of the game.
+  // grinding through the rest of the game. Counted across all workers, since
+  // the engine spreads searches over a pool of them.
   class HoldingFakeWorker {
     static answerFirst = 2
+    static searches = 0
     static held: Array<() => void> = []
     static release(): void {
       const pending = HoldingFakeWorker.held
@@ -159,7 +170,6 @@ describe('App — progressive analysis', () => {
       pending.forEach((answer) => answer())
     }
     private listeners: Array<(e: MessageEvent) => void> = []
-    private searches = 0
     onerror: (() => void) | null = null
     addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
       this.listeners.push(cb)
@@ -169,14 +179,14 @@ describe('App — progressive analysis', () => {
     }
     postMessage(command: string): void {
       if (!command.startsWith('go depth')) return
-      this.searches += 1
+      HoldingFakeWorker.searches += 1
       const answer = () => {
         const info = { data: 'info depth 10 score cp 77 pv e2e4' } as MessageEvent
         const bestmove = { data: 'bestmove e2e4' } as MessageEvent
         this.listeners.forEach((l) => l(info))
         this.listeners.forEach((l) => l(bestmove))
       }
-      if (this.searches <= HoldingFakeWorker.answerFirst) queueMicrotask(answer)
+      if (HoldingFakeWorker.searches <= HoldingFakeWorker.answerFirst) queueMicrotask(answer)
       else HoldingFakeWorker.held.push(answer)
     }
     terminate(): void {}
@@ -187,6 +197,7 @@ describe('App — progressive analysis', () => {
   beforeEach(() => {
     originalWorker = globalThis.Worker
     HoldingFakeWorker.held = []
+    HoldingFakeWorker.searches = 0
     // @ts-expect-error -- test stub, only implements what StockfishEngine uses
     globalThis.Worker = HoldingFakeWorker
   })
@@ -216,10 +227,12 @@ describe('App — progressive analysis', () => {
     })
     expect(screen.getByText(/analyzing/i)).toBeTruthy()
 
-    await act(async () => {
-      HoldingFakeWorker.release()
+    // Releasing lets the next held searches start (the rest of the quick
+    // pass, then the full-depth one); keep releasing until all are through.
+    await waitFor(() => {
+      act(() => HoldingFakeWorker.release())
+      expect(screen.queryByText(/analyzing/i)).toBeNull()
     })
-    await waitFor(() => expect(screen.queryByText(/analyzing/i)).toBeNull())
   })
 
   it("judges a variation move against its parent's eval even when the batch hasn't reached the parent yet", async () => {
@@ -268,6 +281,141 @@ describe('App — progressive analysis', () => {
     await waitFor(() => expect(screen.queryByText(/analyzing/i)).toBeNull())
 
     expect(screen.getByRole('button', { name: '1. d4' })).toBeTruthy()
+  })
+})
+
+describe('App — quick preview pass, then full depth', () => {
+  // Scores the quick preview pass (depth 10) differently from the full-depth
+  // one, and holds every full-depth search until release() — so the test
+  // can look at the game between the two passes.
+  class TwoDepthFakeWorker {
+    static held: Array<() => void> = []
+    static release(): void {
+      const pending = TwoDepthFakeWorker.held
+      TwoDepthFakeWorker.held = []
+      pending.forEach((answer) => answer())
+    }
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      const depth = command.match(/^go depth (\d+)/)?.[1]
+      if (!depth) return
+      const preview = depth === '10'
+      const answer = () => {
+        const info = { data: `info depth ${depth} score cp ${preview ? 10 : 77} pv e2e4` } as MessageEvent
+        const bestmove = { data: 'bestmove e2e4' } as MessageEvent
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      }
+      if (preview) queueMicrotask(answer)
+      else TwoDepthFakeWorker.held.push(answer)
+    }
+    terminate(): void {}
+  }
+
+  let originalWorker: typeof Worker
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/preview-then-deep')])
+    originalWorker = globalThis.Worker
+    TwoDepthFakeWorker.held = []
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = TwoDepthFakeWorker
+  })
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  it('shows the preview evals first, replaces them at full depth, and only then summarizes', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+
+    await screen.findByText(/analyzing deeper/i)
+    // No summary from the preview pass alone (it shows at the start position).
+    expect(screen.queryByText(/no notable blunders/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '1. e4' }))
+    // Black to move after 1.e4: the preview's raw +0.10 reads as -0.1 for White.
+    await waitFor(() => expect(screen.getByLabelText('Evaluation: -0.1')).toBeTruthy())
+
+    // Each release lets the next held full-depth searches start; keep
+    // releasing until the whole pass is through.
+    await waitFor(() => {
+      act(() => TwoDepthFakeWorker.release())
+      expect(screen.queryByText(/analyzing/i)).toBeNull()
+    })
+    expect(screen.getByLabelText('Evaluation: -0.8')).toBeTruthy()
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    })
+    expect(await screen.findByText(/no notable blunders/i)).toBeTruthy()
+  })
+})
+
+describe('App — full-depth pass fails after the preview finished', () => {
+  // Answers the quick preview pass (depth 10); every full-depth search
+  // crashes its worker instead — the pool runs out of workers and the deep
+  // pass fails with the preview's provisional results on screen.
+  class DeepCrashFakeWorker {
+    private listeners: Array<(e: MessageEvent) => void> = []
+    onerror: (() => void) | null = null
+    addEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners.push(cb)
+    }
+    removeEventListener(_type: string, cb: (e: MessageEvent) => void): void {
+      this.listeners = this.listeners.filter((l) => l !== cb)
+    }
+    postMessage(command: string): void {
+      const depth = command.match(/^go depth (\d+)/)?.[1]
+      if (!depth) return
+      if (depth !== '10') {
+        queueMicrotask(() => this.onerror?.())
+        return
+      }
+      const info = { data: 'info depth 10 score cp 10 pv e2e4' } as MessageEvent
+      const bestmove = { data: 'bestmove e2e4' } as MessageEvent
+      queueMicrotask(() => {
+        this.listeners.forEach((l) => l(info))
+        this.listeners.forEach((l) => l(bestmove))
+      })
+    }
+    terminate(): void {}
+  }
+
+  let originalWorker: typeof Worker
+  beforeEach(() => {
+    vi.mocked(fetchRecentGames).mockResolvedValue([makeGame('https://chess.com/game/deep-pass-fails')])
+    originalWorker = globalThis.Worker
+    // @ts-expect-error -- test stub, only implements what StockfishEngine uses
+    globalThis.Worker = DeepCrashFakeWorker
+  })
+  afterEach(() => {
+    globalThis.Worker = originalWorker
+  })
+
+  it("drops the preview's provisional tags and evals, and disables Hint/Best move on them", async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText(/chess.com username/i), { target: { value: 'alice' } })
+    fireEvent.click(screen.getByRole('button', { name: /load games/i }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }))
+
+    expect(await screen.findByText(/engine analysis unavailable/i)).toBeTruthy()
+    const e4 = screen.getByRole('button', { name: '1. e4' })
+    expect(e4.className).not.toMatch(/tag-/)
+    expect(screen.getByRole('button', { name: 'e5' }).className).not.toMatch(/tag-/)
+
+    fireEvent.click(e4)
+    expect(screen.queryByLabelText(/Evaluation: -0.1/)).toBeNull()
+    expect((screen.getByRole('button', { name: 'Hint' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Reveal best move' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })
 

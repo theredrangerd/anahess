@@ -68,6 +68,28 @@ describe('CoachingPanel move card', () => {
     expect(onPlayBest).toHaveBeenCalled()
   })
 
+  it('reveals the mating sequence on demand, numbered from the reply', () => {
+    render(
+      <CoachingPanel
+        {...base}
+        san="a3"
+        ply={8}
+        currentMoveTag={{
+          tag: 'blunder',
+          explanation: 'x',
+          headline: 'This lets {opp} force checkmate in 2.',
+          mateIn: 2,
+          mateLine: ['Rd1+', 'Kg2', 'Rd2#'],
+        }}
+      />
+    )
+    expect(screen.queryByText(/Rd2#/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /show the mate/i }))
+    expect(screen.getByText('5… Rd1+ 6. Kg2 Rd2#')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /hide the mate/i }))
+    expect(screen.queryByText(/Rd2#/)).toBeNull()
+  })
+
   it('has no better-move row for a good move', () => {
     render(
       <CoachingPanel {...base} san="Nf3" ply={4} currentMoveTag={{ tag: 'good', explanation: 'ok', headline: 'A solid, reasonable move.' }} />

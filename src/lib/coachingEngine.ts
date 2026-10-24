@@ -6,7 +6,7 @@ import { isMaterialSacrifice, materialBalance, maxMaterialLossAlongLine } from '
 import { isKnownOpeningLine } from './openings'
 import { cpToWinPercent, whiteWinPercent } from './winPercent'
 import { describeGame } from './gameStory'
-import { moveFacts } from './moveFacts'
+import { lineToSan, moveFacts } from './moveFacts'
 
 const BOOK_PLY_COUNT = 8
 // Within BOOK_PLY_COUNT, a move costing this many win% points or more (the
@@ -376,8 +376,18 @@ export function coachMove(
     if (facts.bestReason) coached.bestReason = facts.bestReason
     if (facts.motif) coached.motif = facts.motif
     if (facts.threatSquare) coached.threatSquare = facts.threatSquare
-    if (mateIn !== undefined) coached.mateIn = mateIn
-    else if (!stalemated) coached.lossPawns = Math.max(0, Math.round(loss / 10) / 10)
+    if (mateIn !== undefined) {
+      coached.mateIn = mateIn
+      const line = fenAfter && currentEval.pv ? lineToSan(fenAfter, currentEval.pv) : []
+      if (line.length) coached.mateLine = line
+    } else if (!stalemated) {
+      coached.lossPawns = Math.max(0, Math.round(loss / 10) / 10)
+    }
+    if (fenBefore && prevEval?.pv && coached.bestMove) {
+      const line = lineToSan(fenBefore, prevEval.pv)
+      const mover = prevEval.mate !== undefined ? (whiteToMove ? prevEval.mate : -prevEval.mate) : 0
+      if (line.length && (mover > 0 || line[0].endsWith('#'))) coached.bestMateLine = line
+    }
   }
   return coached
 }
@@ -392,6 +402,8 @@ export function toMoveCoaching(coached: CoachedMove): MoveCoaching {
     bestReason: coached.bestReason,
     lossPawns: coached.lossPawns,
     mateIn: coached.mateIn,
+    mateLine: coached.mateLine,
+    bestMateLine: coached.bestMateLine,
     motif: coached.motif,
     threatSquare: coached.threatSquare,
   }

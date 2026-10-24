@@ -75,4 +75,43 @@ describe('db', () => {
     await setItem(STORES.FAVORITES, 'game-1', true)
     expect(await getItem(STORES.FAVORITES, 'game-1')).toBe(true)
   })
+
+  it('fails fast instead of hanging when an older connection blocks the upgrade', async () => {
+    // An old tab's v2 connection, which (like old code) doesn't close on versionchange.
+    const old = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('anahess', 2)
+      req.onupgradeneeded = () => {
+        for (const name of ['games', 'countries', 'favorites']) req.result.createObjectStore(name)
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    try {
+      await expect(getItem(STORES.GAMES, 'game-1')).rejects.toThrow(/blocked/)
+    } finally {
+      old.close()
+    }
+    // Once the old tab lets go, storage works again.
+    await setItem(STORES.EVALS, 'k', 1)
+    expect(await getItem(STORES.EVALS, 'k')).toBe(1)
+  })
+
+  it('adds the evals store when upgrading from a v2 database, keeping its saved games', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('anahess', 2)
+      req.onupgradeneeded = () => {
+        for (const name of ['games', 'countries', 'favorites']) req.result.createObjectStore(name)
+        req.transaction!.objectStore('games').put({ pgn: 'kept' }, 'game-1')
+      }
+      req.onsuccess = () => {
+        req.result.close()
+        resolve()
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+    expect(await getItem(STORES.GAMES, 'game-1')).toEqual({ pgn: 'kept' })
+    await setItem(STORES.EVALS, 'some-fen|16', { evalCp: 12, bestMove: 'e4' })
+    expect(await getItem(STORES.EVALS, 'some-fen|16')).toEqual({ evalCp: 12, bestMove: 'e4' })
+  })
 })

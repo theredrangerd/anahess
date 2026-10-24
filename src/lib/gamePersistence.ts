@@ -11,7 +11,7 @@ import type { GameSummary, GameTree } from '../types'
 // results wrong — a mismatch re-analyzes the game. 3: depth 16, win%-based
 // tags, checkmate scoring, engine lines (EvalResult.pv) needed for hung-
 // material checks.
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
 
 export interface SavedGame {
   schemaVersion: number

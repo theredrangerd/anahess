@@ -7,7 +7,7 @@ import { parseGame } from '../lib/gameParser'
 import { coachGame, coachMove, toMoveCoaching } from '../lib/coachingEngine'
 import { describeSavedGame } from '../lib/gameStory'
 import { StockfishEngine } from '../lib/stockfishEngine'
-import { isMobile, analysisDepthFor } from '../lib/mobile'
+import { isMobile, analysisDepthFor, previewDepthFor } from '../lib/mobile'
 import { isEditableTarget, nextNodeForKey, mistakeNodeIds, adjacentMistake, mistakePosition } from '../lib/moveNavigation'
 import { describeTermination, outcomeForPlayer, playerColor, opponentUsername, OUTCOME_LABEL } from '../lib/gameResult'
 import { checkmatedKingSquare } from '../lib/evalBar'
@@ -80,6 +80,13 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
   // best-move reveals) skip saving; the batch's own final save includes them.
   const analysisRunningRef = useRef(false)
 
+  // Mainline nodes whose eval so far only comes from the quick preview pass
+  // (see the loading effect), not yet the full-depth one. Their best move
+  // may not be the engine's real choice, so on-demand features that read a
+  // node's eval (best-move/hint, judging a variation against its parent)
+  // search such a node at full depth instead of trusting it.
+  const preliminaryNodeIdsRef = useRef<Set<string>>(new Set())
+
   function persistGame(gameUrl: string, gamePgn: string, gameTree: GameTree, gameSummary: GameSummary | null) {
     if (analysisRunningRef.current) return
     void saveGame(gameUrl, { pgn: gamePgn, tree: gameTree, summary: gameSummary })
@@ -95,7 +102,9 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
     engineRef.current = engine
 
     async function run() {
-      const saved = await loadSavedGame(game.url)
+      // Storage can fail (e.g. an upgrade blocked by another tab — see db.ts);
+      // that just means analyzing afresh.
+      const saved = await loadSavedGame(game.url).catch(() => null)
       if (cancelled) return
 
       if (saved) {
@@ -120,50 +129,98 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
       setTree(initialTree)
       setCurrentNodeId(initialTree.rootId)
 
-      engine.onProgress((progress) => {
-        if (cancelled) return
-        setAnalysisProgress(progress)
-      })
-      const depth = analysisDepthFor(isMobile())
+      const mobile = isMobile()
+      const depth = analysisDepthFor(mobile)
+      const previewDepth = previewDepthFor(mobile)
       const mainline = getMainlinePath(initialTree)
-      // Filled in as each ply finishes; coaching ply i needs ply i-1's eval
-      // too, and the batch runs in order, so it's always there by then.
-      const results: EvalResult[] = []
+      // The played moves (`fenAtPly` is post-move positions) plus the root —
+      // the starting position, before White's first move — which the first
+      // move is judged against. Searched as ply 0 of the same batch, so the
+      // engine's in-order delivery hands it over before any move needs it.
+      const { moves, fenAtPly } = parsed
+      const positions = [STARTING_FEN, ...fenAtPly]
       analysisRunningRef.current = true
 
-      try {
-        // The batch below only covers the played moves (`fenAtPly` is
-        // post-move positions), so the root — the starting position, before
-        // White's first move — needs its own eval. Done first so the bar is
-        // filled in from the moment the game opens.
-        const rootEval = await engine.evaluateFen(STARTING_FEN, depth)
+      // Which pass the progress line is describing; the engine counts the
+      // root as one of its positions, the progress line counts moves only.
+      let phase: 'preview' | 'deep' = 'preview'
+      engine.onProgress(({ completed, total }) => {
         if (cancelled) return
-        setTree((prev) => (prev ? attachEval(prev, initialTree.rootId, rootEval) : prev))
+        setAnalysisProgress({ completed: Math.max(0, completed - 1), total: total - 1, phase })
+      })
 
-        // Each ply's eval and coaching are attached the moment it's ready,
-        // so the opening can be reviewed while the rest is still analyzing.
-        // Functional updates throughout: the player may be adding variations
-        // to the tree in the meantime, and those must survive.
-        await engine.analyzeGame(parsed.fenAtPly, depth, (i, result) => {
+      /**
+       * One pass over the whole game at `passDepth`: each ply's eval and
+       * coaching are attached the moment it's ready, so the game can be
+       * reviewed while the rest is still analyzing. Functional updates
+       * throughout: the player may be adding variations to the tree in the
+       * meantime, and those must survive. Returns the root eval and every
+       * ply's eval, for the game summary.
+       */
+      async function analyzePass(passDepth: number, preview: boolean) {
+        // Filled in as each ply finishes; coaching ply i needs ply i-1's eval
+        // too, and the engine delivers in order, so it's always there by then.
+        const results: EvalResult[] = []
+        let rootEval: EvalResult | undefined
+        // Shown from the start of the pass, not just from its first finished
+        // move: otherwise the line would vanish between the two passes (the
+        // preview's last report reads "done").
+        setAnalysisProgress({ completed: 0, total: moves.length, phase })
+        await engine.analyzeGame(positions, passDepth, (index, result) => {
           if (cancelled) return
+          if (index === 0) {
+            rootEval = result
+            if (preview) preliminaryNodeIdsRef.current.add(initialTree.rootId)
+            else preliminaryNodeIdsRef.current.delete(initialTree.rootId)
+            setTree((prev) => (prev ? attachEval(prev, initialTree.rootId, result) : prev))
+            return
+          }
+          const i = index - 1
           results[i] = result
           // The first move is judged against the starting position's eval.
           const prevEval = i === 0 ? rootEval : results[i - 1]
-          const coached = coachMove(i, parsed.moves[i], prevEval, result, {
-            before: parsed.fenAtPly[i - 1],
-            after: parsed.fenAtPly[i],
-            afterReply: parsed.fenAtPly[i + 1],
-            inKnownOpening: isKnownOpeningLine(parsed.moves.slice(0, i + 1)),
+          const coached = coachMove(i, moves[i], prevEval, result, {
+            before: fenAtPly[i - 1],
+            after: fenAtPly[i],
+            afterReply: fenAtPly[i + 1],
+            inKnownOpening: isKnownOpeningLine(moves.slice(0, i + 1)),
+            // A shallow search is the likeliest to misjudge a sacrifice, and
+            // a 'brilliant' that the deep pass then takes back is the most
+            // jarring flip there is — so the preview never awards it. Every
+            // other tag shows as-is; the deep pass re-coaches every move.
+            allowBrilliant: !preview,
           })
           const nodeId = mainline[i].id
+          if (preview) preliminaryNodeIdsRef.current.add(nodeId)
+          else preliminaryNodeIdsRef.current.delete(nodeId)
           setTree((prev) => {
             if (!prev?.nodes[nodeId]) return prev
             const withEval = attachEval(prev, nodeId, result)
             return attachCoaching(withEval, nodeId, toMoveCoaching(coached))
           })
         })
+        return { rootEval, results }
+      }
+
+      try {
+        // Progressive depth: a quick shallow pass first, so every move has
+        // an eval and a tag within seconds, then the full-depth pass
+        // replaces them ply by ply. Skipped when it can't help: when the
+        // preview isn't actually shallower, or when every position already
+        // has a full-depth result cached (the deep pass is then instant).
+        const fullyCached = await engine.isFullyCached(positions, depth)
         if (cancelled) return
-        const { summary: s } = coachGame(parsed.moves, results, parsed.fenAtPly, rootEval, boardOrientationRef.current)
+        if (previewDepth < depth && !fullyCached) {
+          await analyzePass(previewDepth, true)
+          if (cancelled) return
+        }
+        phase = 'deep'
+        const { rootEval, results } = await analyzePass(depth, false)
+        if (cancelled) return
+        // Summary and save only once the full-depth pass is done: the
+        // preview's evals are provisional and mustn't be persisted (see
+        // analysisRunningRef).
+        const { summary: s } = coachGame(moves, results, fenAtPly, rootEval, boardOrientationRef.current)
         analysisRunningRef.current = false
         setSummary(s)
         onSummary(game.url, s)
@@ -177,7 +234,28 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
         // No complete analysis is coming, so stop holding back saves —
         // variations played from here on should still persist.
         analysisRunningRef.current = false
-        if (!cancelled) setEngineUnavailable(true)
+        if (cancelled) return
+        // If the full-depth pass failed partway, the moves it hadn't reached
+        // still carry the quick preview's provisional eval and tag. Drop both
+        // rather than leave them looking final: the tags could be wrong (the
+        // preview exists to be corrected), and with saves no longer held
+        // back, the next variation played would persist those shallow evals
+        // into a saved game that never gets re-analyzed. Those moves end up
+        // exactly like moves the engine never reached — no eval, no tag —
+        // and Best move/Hint are disabled on them (see revealUnavailable).
+        const provisional = [...preliminaryNodeIdsRef.current]
+        preliminaryNodeIdsRef.current.clear()
+        if (provisional.length > 0) {
+          setTree((prev) => {
+            if (!prev) return prev
+            const nodes = { ...prev.nodes }
+            for (const id of provisional) {
+              if (nodes[id]) nodes[id] = { ...nodes[id], eval: undefined, coached: undefined }
+            }
+            return { ...prev, nodes }
+          })
+        }
+        setEngineUnavailable(true)
       }
     }
 
@@ -272,9 +350,14 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
     // evaluate it here — otherwise there's nothing to compare against.
     // Searches are independent of each other (see runEvaluateFen), so this
     // gives exactly what the batch will later attach to the parent anyway.
+    // Same when the parent only has the quick preview pass's eval: the move
+    // is searched at full depth, so it's judged against a full-depth parent
+    // (and once the deep pass has reached the parent, this is a cache hit).
     let fetchedParentEval: EvalResult | undefined
     try {
-      if (parent && !parent.eval) fetchedParentEval = await engine.evaluateFen(parent.fen, depth)
+      if (parent && (!parent.eval || preliminaryNodeIdsRef.current.has(parent.id))) {
+        fetchedParentEval = await engine.evaluateFen(parent.fen, depth)
+      }
       evalResult = await engine.evaluateFen(node.fen, depth)
     } catch {
       return
@@ -289,7 +372,7 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
       // getPath includes the root, so the first move's path has length 2;
       // coachMove counts that first move as ply 0 (White).
       const ply = getPath(prev, node.id).length - 2
-      const prevEval = prev.nodes[parentId]?.eval ?? fetchedParentEval
+      const prevEval = fetchedParentEval ?? prev.nodes[parentId]?.eval
       const withEval = attachEval(prev, node.id, evalResult)
       const coached = coachMove(ply, node.san ?? '', prevEval, evalResult, {
         before: prev.nodes[parentId]?.fen,
@@ -327,17 +410,24 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
    * plain queued `evaluateFen`: a user clicking one of these buttons
    * shouldn't have to wait behind a backlog of automatic analyze-as-you-go
    * calls built up from quickly exploring a long line — see
-   * stockfishEngine.ts's `evaluateFenPriority`.
+   * stockfishEngine.ts's `evaluateFenPriority`. A node with only the quick
+   * preview pass's eval counts as not reached yet: a shallow search's best
+   * move isn't one to recommend.
    */
   async function getBestMoveSan(referenceNode: MoveNode): Promise<string | null> {
-    if (referenceNode.eval?.bestMove) return referenceNode.eval.bestMove
+    const preliminary = preliminaryNodeIdsRef.current.has(referenceNode.id)
+    if (referenceNode.eval?.bestMove && !preliminary) return referenceNode.eval.bestMove
     const engine = engineRef.current
     if (!engine) return null
     try {
       const depth = analysisDepthFor(isMobile())
       const result = await engine.evaluateFenPriority(referenceNode.fen, depth)
       if (engineRef.current !== engine) return null
-      setTree((prev) => (prev?.nodes[referenceNode.id] ? attachEval(prev, referenceNode.id, result) : prev))
+      // A preliminary mainline node is left to the deep pass, which attaches
+      // this same result (searches are repeatable) together with its coaching.
+      if (!preliminary) {
+        setTree((prev) => (prev?.nodes[referenceNode.id] ? attachEval(prev, referenceNode.id, result) : prev))
+      }
       return result.bestMove || null
     } catch {
       return null
@@ -417,6 +507,11 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
   }, [tree, currentNodeId])
 
   const currentCoaching = tree && currentNodeId ? tree.nodes[currentNodeId].coached ?? null : null
+  // With the engine gone, Best move/Hint can only show a best move that's
+  // already known; rather than a button that silently does nothing, disable
+  // them where there's none.
+  const revealUnavailable =
+    engineUnavailable && !!tree && !!currentNodeId && !referenceNodeForReveal(tree, currentNodeId).eval?.bestMove
   // Highlights the mated king whenever the currently viewed position is
   // checkmate, mainline or variation alike — a stronger, unambiguous visual
   // cue that this specific ending was checkmate, rather than relying solely
@@ -527,7 +622,8 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
                 <button
                   className="reveal-button hint-button"
                   onClick={revealHint}
-                  disabled={revealingBestMove}
+                  disabled={revealingBestMove || revealUnavailable}
+                  title={revealUnavailable ? 'Engine analysis unavailable' : undefined}
                   aria-label="Hint"
                 >
                   <IconHint />
@@ -536,7 +632,8 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
                 <button
                   className="reveal-button best-move-button"
                   onClick={revealBestMove}
-                  disabled={revealingBestMove}
+                  disabled={revealingBestMove || revealUnavailable}
+                  title={revealUnavailable ? 'Engine analysis unavailable' : undefined}
                   aria-label="Reveal best move"
                 >
                   <IconBest />
