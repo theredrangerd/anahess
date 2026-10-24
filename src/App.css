@@ -1074,3 +1074,19 @@
     transition: none;
   }
 }
+
+/* The strip's nowrap content would otherwise set the column's minimum width
+   (a flex item's automatic minimum is its content width), forcing the column
+   to wrap under the board and grow. Let every level shrink to the column. */
+.side-panels,
+.record,
+.coaching-slot,
+.coaching-slot-inner {
+  min-width: 0;
+}
+
+.move-list--compact {
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 100%;
+}
