@@ -131,6 +131,22 @@ describe('coachGame', () => {
     expect(move.explanation).toContain('mate in 1')
   })
 
+  it('shows the mating line when the engine line ends in checkmate', () => {
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'f3' }
+    const currentEval: EvalResult = { evalCp: 0, bestMove: 'Re1#', mate: -1, pv: ['e8e1'] }
+    const move = coachMove(20, 'Rd7', prevEval, currentEval, { after: '4r1k1/3R1ppp/8/8/8/8/5PPP/6K1 b - - 1 1' })
+    expect(move.mateLine).toEqual(['Re1#'])
+  })
+
+  it('drops a mating line that stops before the mate (short engine line)', () => {
+    // Shallow searches return short lines; "the mate" must not show moves that never mate.
+    const prevEval: EvalResult = { evalCp: 0, bestMove: 'f3' }
+    const currentEval: EvalResult = { evalCp: 0, bestMove: 'Re7', mate: -3, pv: ['e8e7'] }
+    const move = coachMove(20, 'Rd7', prevEval, currentEval, { after: '4r1k1/3R1ppp/8/8/8/8/5PPP/6K1 b - - 1 1' })
+    expect(move.mateIn).toBe(3)
+    expect(move.mateLine).toBeUndefined()
+  })
+
   it('does not call allowing a distant mate in an already-lost position a blunder', () => {
     // -8 to "mated in 15" barely changes anything: White was losing either way.
     const prevEval: EvalResult = { evalCp: -800, bestMove: 'Kh1' }

@@ -27,7 +27,7 @@ describe('gamePersistence', () => {
     await saveGame('https://chess.com/game/1', { pgn: '1. e4 *', tree, summary: null })
     const loaded = await loadSavedGame('https://chess.com/game/1')
     expect(loaded).toEqual({
-      schemaVersion: 4,
+      schemaVersion: 5,
       pgn: '1. e4 *',
       tree,
       summary: null,

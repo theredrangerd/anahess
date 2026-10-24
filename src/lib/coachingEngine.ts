@@ -266,6 +266,16 @@ function isStalemate(fen: string | undefined): boolean {
  * Unremarkable moves in the first BOOK_PLY_COUNT plies are tagged 'book'
  * with no commentary (see the check in the body).
  */
+/**
+ * A line is only worth showing as "the mate" if it actually ends in
+ * checkmate. lineToSan also stops when the engine's line runs out (short at
+ * the shallow preview depth), turns illegal, or hits its ply cap — those
+ * partial lines would be labelled a mating line without delivering mate.
+ */
+function reachesMate(line: string[]): boolean {
+  return line.length > 0 && line[line.length - 1].endsWith('#')
+}
+
 export function coachMove(
   ply: number,
   san: string,
@@ -379,14 +389,14 @@ export function coachMove(
     if (mateIn !== undefined) {
       coached.mateIn = mateIn
       const line = fenAfter && currentEval.pv ? lineToSan(fenAfter, currentEval.pv) : []
-      if (line.length) coached.mateLine = line
+      if (reachesMate(line)) coached.mateLine = line
     } else if (!stalemated) {
       coached.lossPawns = Math.max(0, Math.round(loss / 10) / 10)
     }
     if (fenBefore && prevEval?.pv && coached.bestMove) {
       const line = lineToSan(fenBefore, prevEval.pv)
       const mover = prevEval.mate !== undefined ? (whiteToMove ? prevEval.mate : -prevEval.mate) : 0
-      if (line.length && (mover > 0 || line[0].endsWith('#'))) coached.bestMateLine = line
+      if (reachesMate(line) && (mover > 0 || line[0].endsWith('#'))) coached.bestMateLine = line
     }
   }
   return coached

@@ -10,8 +10,10 @@ import type { GameSummary, GameTree } from '../types'
 // Bump whenever analysis or move tagging changes in a way that makes saved
 // results wrong — a mismatch re-analyzes the game. 3: depth 16, win%-based
 // tags, checkmate scoring, engine lines (EvalResult.pv) needed for hung-
-// material checks.
-const SCHEMA_VERSION = 4
+// material checks. 4: coaching stores mateLine / bestMateLine (the moves of
+// a forced mate), which older saves lack. 5: those lines are kept only when
+// they actually end in checkmate — v4 saves can hold truncated ones.
+const SCHEMA_VERSION = 5
 
 export interface SavedGame {
   schemaVersion: number
