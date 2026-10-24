@@ -666,7 +666,7 @@ export function GameView({ game, username, onBack, onSummary }: GameViewProps) {
               <div className="record-header">
                 {/* While reviewing, the feedback card carries the progress line itself. */}
                 <p className="record-status" aria-live="polite">
-                  {reviewing ? '' : recordStatus}
+                  {reviewing ? 'Game record' : recordStatus}
                 </p>
                 {reviewing && (
                   <button

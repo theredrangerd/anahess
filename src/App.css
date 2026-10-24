@@ -965,21 +965,49 @@
   }
 }
 
-/* Two-stage side column. At the starting position the game record owns it;
-   stepping into the game shrinks the record to a one-line strip centered on
-   the viewed move and opens the feedback below it. */
+/* Two-stage side column, built as one rectangle that matches the board
+   column's height: the game record (header, toggle and list in a single box)
+   sits on top and the feedback panel fills the rest. At the starting
+   position the record takes the whole column; stepping into the game shrinks
+   it to a three-row window and the feedback unfolds below. */
+@media (min-width: 821px) {
+  .side-panels {
+    /* No intrinsic height: the column is exactly as tall as the board column
+       beside it, and the record/feedback scroll inside it. */
+    contain: size;
+  }
+}
+
+.side-panels {
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+}
+
 .record {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 0.7rem 0.85rem;
+}
+
+.side-panels[data-stage='review'] .record {
+  flex: 0 0 auto;
 }
 
 .record-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  min-height: 1.5rem;
+  min-height: 1.6rem;
 }
 
 .record-status {
@@ -997,7 +1025,7 @@
   background: transparent;
   color: var(--color-accent-text);
   border: none;
-  padding: 0.1rem 0.25rem;
+  padding: 0.15rem 0.5rem;
   border-radius: var(--radius-sm);
 }
 
@@ -1005,13 +1033,22 @@
   background: var(--color-accent-soft);
 }
 
-.move-list {
-  transition: max-height 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), padding 0.4s cubic-bezier(0.2, 0.7, 0.3, 1);
+/* The list lives inside the record's box, so it drops its own. */
+.record > .move-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 34rem;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  scrollbar-width: thin;
+  transition: max-height 0.4s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
-.move-list--compact {
-  max-height: 7.6rem; /* three rows of moves */
-  scrollbar-width: thin;
+.record > .move-list--compact {
+  flex: 0 1 auto;
+  max-height: 6.2rem; /* exactly three rows of moves (34px each) */
 }
 
 .move-list--compact .variation-line {
@@ -1019,47 +1056,50 @@
   overflow: visible;
 }
 
-/* The feedback column unfolds from zero height so the record's shrink and the
-   card's arrival read as one movement. */
+/* The feedback panel unfolds from zero height so the record's shrink and its
+   arrival read as one movement, then fills whatever room is left. */
 .coaching-slot {
   display: grid;
   grid-template-rows: 1fr;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 0.75rem;
   opacity: 1;
-  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), opacity 0.3s ease 0.1s,
+  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), margin-top 0.4s cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0.3s ease 0.1s,
     visibility 0s;
 }
 
 .coaching-slot-inner {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 
-.side-panels[data-stage='record'] {
-  gap: 0.5rem;
+.coaching-slot-inner > .coaching-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .side-panels[data-stage='record'] .coaching-slot {
   grid-template-rows: 0fr;
+  flex: 0 0 auto;
+  margin-top: 0;
   opacity: 0;
   visibility: hidden;
-  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), opacity 0.15s ease,
+  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), margin-top 0.4s cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0.15s ease,
     visibility 0s 0.4s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .move-list,
+  .record > .move-list,
   .coaching-slot,
   .side-panels[data-stage='record'] .coaching-slot {
     transition: none;
   }
-}
-
-/* The strip's nowrap content would otherwise set the column's minimum width
-   (a flex item's automatic minimum is its content width), forcing the column
-   to wrap under the board and grow. Let every level shrink to the column. */
-.side-panels,
-.record,
-.coaching-slot,
-.coaching-slot-inner {
-  min-width: 0;
 }
