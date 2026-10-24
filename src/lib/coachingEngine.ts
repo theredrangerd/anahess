@@ -2,7 +2,7 @@ import type { EvalResult, CoachedMove, GameSummary, MoveTag, MoveCoaching } from
 import { centipawnLoss } from './centipawnLoss'
 import { computeAccuracy } from './accuracy'
 import { Chess } from 'chess.js'
-import { isMaterialSacrifice, maxMaterialLossAlongLine } from './material'
+import { isMaterialSacrifice, materialBalance, maxMaterialLossAlongLine } from './material'
 import { isKnownOpeningLine } from './openings'
 import { cpToWinPercent, whiteWinPercent } from './winPercent'
 import { describeGame } from './gameStory'
@@ -112,49 +112,58 @@ function moverWinPercent(evalCp: number, whiteToMove: boolean): number {
   return whiteToMove ? whiteWinPercent : 100 - whiteWinPercent
 }
 
-// Below this many percentage points of win probability, two lines count as
-// "comparably good" — a real alternative existed. (Replaces a naive flat cp
-// gap, which either over- or under-counted depending on how lopsided the
-// position already was — see cpToWinPercent's comment.) Kept tight: a
-// "brilliant" tag should mean the second-best line was a genuine, close
-// alternative — not just "also decent" — otherwise it fires on any sacrifice
-// that happened to be slightly ahead of a mediocre second choice.
-const FORCED_ALTERNATIVE_WIN_PCT_GAP = 5
+// A sacrifice only reads as brilliant if it beat a quiet alternative by a
+// small-but-real margin: the second-best line must trail by at least the
+// minimum (if an equally good move existed, the sac wasn't special) and by no
+// more than the maximum (a huge gap means it was the only move — forced, not
+// found). In win% points rather than flat cp; see cpToWinPercent.
+const BRILLIANT_MIN_ALTERNATIVE_GAP = 3
+const BRILLIANT_MAX_ALTERNATIVE_GAP = 10
 
 // A sacrifice in an already-decided position isn't a meaningful risk — giving
-// up material when you're already winning 95%+ of the time (or lost that
-// badly) isn't "hard to find" or brave, it's just cleanup or a desperate
-// flail. Outside this window around 50/50, a sac never counts as brilliant,
-// regardless of the win% gap to the second-best line (this is what actually
-// excludes "sac'd a piece while already +9" from getting tagged brilliant —
-// a flat cp gap alone couldn't distinguish that from a genuine toss-up).
-// Kept narrow so "brilliant" stays reserved for genuinely balanced,
-// hard-to-read positions rather than any sac made while comfortably ahead.
-const BLOWOUT_WIN_PCT_MARGIN = 25
+// up material when you're clearly winning (or lost) isn't "hard to find" or
+// brave, it's cleanup or a desperate flail. Outside this window around 50/50
+// a sac never counts as brilliant. Kept narrow so "brilliant" stays reserved
+// for genuinely balanced, hard-to-read positions.
+const BLOWOUT_WIN_PCT_MARGIN = 15
+
+// A forced mate only waives the checks above when it's not trivially short:
+// "capture, mate next move" is just the obvious move.
+const BRILLIANT_MIN_MATE_LENGTH = 3
+
+// The sacrifice must still be material down this many plies into the
+// engine's line after the move (the mover's second move). If it's won back by
+// then it was a trade, not a sacrifice.
+const SACRIFICE_PERSIST_MATERIAL = 2
+const SACRIFICE_PERSIST_PLY = 4
+
+// At most this many brilliant moves per side per game (more in long games);
+// the rest are demoted. A hard backstop for scarcity.
+const MAX_BRILLIANT_PER_SIDE = 1
+const MAX_BRILLIANT_PER_SIDE_LONG = 2
+const LONG_GAME_PLIES = 80
 
 /**
  * Did the position right before this move offer a real alternative to the
- * sacrifice — i.e. was it NOT the only good move, AND was the position not
- * already decided one way or the other? A forced mating attack
- * (prevEval.mate set) always counts as "yes" regardless of the above:
- * finding the precise winning sequence in a forced mate is exactly the kind
- * of thing a brilliancy tag is for, even though the position is inherently
- * "decided" (that's the whole point of a mating attack) and there was
- * technically only one move that didn't blow the win. Otherwise this needs
- * prevEval.secondBestEvalCp (the engine's second line, via MultiPV — see
- * stockfishEngine.ts) to be close enough to the best line's eval, in win%
- * terms; if that data is missing (too few legal moves for a real second
- * line, or the engine simply didn't report one), that itself is a signal
- * there wasn't a real alternative, so this defaults to "no".
+ * sacrifice, and was the position balanced enough for a sac to be a risk?
+ * A forced mating attack of non-trivial length (prevEval.mate in the mover's
+ * favor) counts regardless: finding the precise winning sacrifice is what a
+ * brilliancy tag is for, even though the position is inherently "decided".
+ * Otherwise this needs prevEval.secondBestEvalCp (the engine's second line,
+ * via MultiPV — see stockfishEngine.ts) to trail the best line by a small but
+ * real margin; missing data means no real alternative, so this is "no".
  */
 function hadComparableAlternative(prevEval: EvalResult | undefined, whiteToMove: boolean): boolean {
   if (!prevEval) return false
-  if (prevEval.mate !== undefined) return true
-  if (Math.abs(moverWinPercent(prevEval.evalCp, whiteToMove) - 50) > BLOWOUT_WIN_PCT_MARGIN) return false
-  if (prevEval.secondBestEvalCp === undefined) return false
+  if (prevEval.mate !== undefined) {
+    const moverMate = whiteToMove ? prevEval.mate : -prevEval.mate
+    if (moverMate >= BRILLIANT_MIN_MATE_LENGTH) return true
+  }
   const bestPct = moverWinPercent(prevEval.evalCp, whiteToMove)
-  const secondPct = moverWinPercent(prevEval.secondBestEvalCp, whiteToMove)
-  return Math.abs(bestPct - secondPct) < FORCED_ALTERNATIVE_WIN_PCT_GAP
+  if (Math.abs(bestPct - 50) > BLOWOUT_WIN_PCT_MARGIN) return false
+  if (prevEval.secondBestEvalCp === undefined) return false
+  const gap = bestPct - moverWinPercent(prevEval.secondBestEvalCp, whiteToMove)
+  return gap >= BRILLIANT_MIN_ALTERNATIVE_GAP && gap <= BRILLIANT_MAX_ALTERNATIVE_GAP
 }
 
 /**
@@ -235,6 +244,8 @@ export interface MoveContext {
   afterReply?: string
   /** The game so far (including this move) is still within a named opening line. */
   inKnownOpening?: boolean
+  /** False to forbid a 'brilliant' tag (used by coachGame's per-game cap). Default true. */
+  allowBrilliant?: boolean
 }
 
 function isStalemate(fen: string | undefined): boolean {
@@ -319,8 +330,19 @@ export function coachMove(
       ? maxMaterialLossAlongLine(fenBefore, fenBefore, alternativeLine, moverColor, ALTERNATIVE_LINE_PLIES) >=
         FORCED_LOSS_MATERIAL
       : false
+  // Still down material a couple of moves on, per the engine's line? A line
+  // too short to tell doesn't veto (nothing to contradict the sacrifice).
+  const sacrificePersists =
+    !(currentEval.pv && fenBefore && fenAfter && currentEval.pv.length >= SACRIFICE_PERSIST_PLY) ||
+    maxMaterialLossAlongLine(fenBefore, fenAfter, currentEval.pv, moverColor, [SACRIFICE_PERSIST_PLY]) >=
+      SACRIFICE_PERSIST_MATERIAL
   const isBrilliant =
-    sacrificedMaterial && !lossWasForced && !missedMate && hadComparableAlternative(prevEval, whiteToMove)
+    (context.allowBrilliant ?? true) &&
+    sacrificedMaterial &&
+    sacrificePersists &&
+    !lossWasForced &&
+    !missedMate &&
+    hadComparableAlternative(prevEval, whiteToMove)
   const stalemated = isStalemate(fenAfter)
   const tag: MoveTag = tagForLoss(winLoss, isBestMove, isBrilliant, hangsMaterial || handedOverMate || stalemated)
 
@@ -391,14 +413,42 @@ export function coachGame(
   /** The searched player's color — lets the game summary speak to them ("you"). */
   playerColor?: 'white' | 'black'
 ): { coachedMoves: CoachedMove[]; summary: GameSummary } {
-  const coachedMoves: CoachedMove[] = moves.map((san, ply) =>
-    coachMove(ply, san, ply === 0 ? rootEval : evals[ply - 1], evals[ply], {
-      before: fenAtPly?.[ply - 1],
-      after: fenAtPly?.[ply],
-      afterReply: fenAtPly?.[ply + 1],
-      inKnownOpening: isKnownOpeningLine(moves.slice(0, ply + 1)),
-    })
-  )
+  const coachAll = (allowed: (ply: number) => boolean) =>
+    moves.map((san, ply) =>
+      coachMove(ply, san, ply === 0 ? rootEval : evals[ply - 1], evals[ply], {
+        before: fenAtPly?.[ply - 1],
+        after: fenAtPly?.[ply],
+        afterReply: fenAtPly?.[ply + 1],
+        inKnownOpening: isKnownOpeningLine(moves.slice(0, ply + 1)),
+        allowBrilliant: allowed(ply),
+      })
+    )
+  let coachedMoves = coachAll(() => true)
+
+  // Per-game cap: keep only the standout brilliant moves per side (biggest
+  // sacrifice first, then widest margin over the quiet alternative) and
+  // re-coach the rest without the tag.
+  const cap = moves.length >= LONG_GAME_PLIES ? MAX_BRILLIANT_PER_SIDE_LONG : MAX_BRILLIANT_PER_SIDE
+  const demoted = new Set<number>()
+  for (const parity of [0, 1]) {
+    const color = parity === 0 ? 'w' : 'b'
+    const candidates = coachedMoves
+      .filter((m) => m.tag === 'brilliant' && m.ply % 2 === parity)
+      .map((m) => {
+        const before = fenAtPly?.[m.ply - 1]
+        const afterReply = fenAtPly?.[m.ply + 1]
+        const sacrificed = before && afterReply ? materialBalance(before, color) - materialBalance(afterReply, color) : 0
+        const prev = m.ply === 0 ? rootEval : evals[m.ply - 1]
+        const gap =
+          prev?.secondBestEvalCp === undefined
+            ? 0
+            : moverWinPercent(prev.evalCp, parity === 0) - moverWinPercent(prev.secondBestEvalCp, parity === 0)
+        return { ply: m.ply, sacrificed, gap }
+      })
+      .sort((a, b) => b.sacrificed - a.sacrificed || b.gap - a.gap || a.ply - b.ply)
+    for (const c of candidates.slice(cap)) demoted.add(c.ply)
+  }
+  if (demoted.size > 0) coachedMoves = coachAll((ply) => !demoted.has(ply))
 
   return { coachedMoves, summary: buildSummary(coachedMoves, moves, evals, rootEval, playerColor) }
 }

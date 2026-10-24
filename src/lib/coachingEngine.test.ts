@@ -470,8 +470,8 @@ describe('coachMove', () => {
   const WHITE_QUEEN_GONE_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1'
 
   it("tags the engine's best move as brilliant when it sacrifices material, holds, AND had a comparable alternative", () => {
-    // secondBestEvalCp close to evalCp (30cp gap) -> there was a real second-best option, not a forced move.
-    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
+    // secondBestEvalCp trails by a small-but-real margin (~7 win%) -> a quiet alternative existed, not a forced move.
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -60 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
     const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
     expect(move.tag).toBe('brilliant')
@@ -483,7 +483,7 @@ describe('coachMove', () => {
     const prevEval: EvalResult = {
       evalCp: 20,
       bestMove: 'Qxh7',
-      secondBestEvalCp: -10,
+      secondBestEvalCp: -60,
       secondPv: ['g1f3', 'g8f6', 'b1c3', 'b8c6'],
     }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
@@ -502,9 +502,43 @@ describe('coachMove', () => {
   })
 
   it('does not tag a move as brilliant when fenBefore/fenAfterReply are omitted', () => {
-    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -10 }
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -60 }
     const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
     expect(coachMove(8, 'Qxh7', prevEval, currentEval).tag).toBe('best')
+  })
+
+  it('does not tag a sacrifice as brilliant when an equally good alternative existed (second-best within ~3 win%)', () => {
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: 0 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
+    expect(move.tag).toBe('best')
+  })
+
+  it('does not tag a sacrifice as brilliant when the mate is trivially short (mate in 2)', () => {
+    const prevEval: EvalResult = { evalCp: 900, bestMove: 'Qxh7', mate: 2 }
+    const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kxh7' }
+    const move = coachMove(8, 'Qxh7', prevEval, currentEval, { before: FULL_MATERIAL_FEN, afterReply: WHITE_QUEEN_GONE_FEN })
+    expect(move.tag).toBe('best')
+  })
+
+  describe('sacrifice persistence along the engine line', () => {
+    // White plays Ra8 into ...Rxa8; Qh1 sits on the long diagonal.
+    const fenBefore = '3rk3/8/8/8/8/8/8/R3K2Q w - - 0 1'
+    const fenAfter = 'R2rk3/8/8/8/8/8/8/4K2Q b - - 1 1'
+    const fenAfterReply = 'r3k3/8/8/8/8/8/8/4K2Q w - - 0 2'
+    const prevEval: EvalResult = { evalCp: 20, bestMove: 'Ra8', secondBestEvalCp: -60 }
+
+    it('is not brilliant when the line wins the material straight back (a trade)', () => {
+      const currentEval: EvalResult = { evalCp: 25, bestMove: 'Qxa8+', pv: ['d8a8', 'h1a8', 'e8d7', 'a8a4'] }
+      const move = coachMove(8, 'Ra8', prevEval, currentEval, { before: fenBefore, after: fenAfter, afterReply: fenAfterReply })
+      expect(move.tag).toBe('best')
+    })
+
+    it('is brilliant when the line keeps the material down', () => {
+      const currentEval: EvalResult = { evalCp: 25, bestMove: 'Kd1', pv: ['d8a8', 'e1d1', 'a8a7', 'd1e2'] }
+      const move = coachMove(8, 'Ra8', prevEval, currentEval, { before: fenBefore, after: fenAfter, afterReply: fenAfterReply })
+      expect(move.tag).toBe('brilliant')
+    })
   })
 
   it('does not tag a sacrifice as brilliant when it was the only good move (forced) — big gap to the second-best line', () => {
@@ -578,8 +612,8 @@ describe('coachGame with fenAtPly', () => {
     // ply 9 (Black, 'Kxh7') is the recapture that shows up as White's material loss.
     const moves = [...Array(8).fill('e4'), 'Qxh7', 'Kxh7']
     const evals = evalSeq([...Array(8).fill(20), 25, 25])
-    // secondBestEvalCp close to evalCp (40cp gap) -> a real alternative existed, not forced.
-    evals[7] = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -20 }
+    // secondBestEvalCp trails by a small-but-real margin -> a real alternative existed, not forced.
+    evals[7] = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -60 }
     const fenAtPly = [
       ...Array(7).fill(FULL_MATERIAL_FEN),
       FULL_MATERIAL_FEN, // fenAtPly[7]: position right before ply 8's move
@@ -589,6 +623,28 @@ describe('coachGame with fenAtPly', () => {
 
     const { coachedMoves } = coachGame(moves, evals, fenAtPly)
     expect(coachedMoves[8].tag).toBe('brilliant')
+  })
+
+  it('caps brilliant moves at one per side per game', () => {
+    // Two queen sacs by White (plies 8 and 12); only one may keep the tag.
+    const moves = [...Array(8).fill('e4'), 'Qxh7', 'Kxh7', 'e4', 'e5', 'Qxh7', 'Kxh7']
+    const evals = evalSeq([...Array(8).fill(20), 25, 25, 20, 20, 25, 25])
+    evals[7] = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -60 }
+    evals[11] = { evalCp: 20, bestMove: 'Qxh7', secondBestEvalCp: -60 }
+    const fenAtPly = [
+      ...Array(8).fill(FULL_MATERIAL_FEN),
+      FULL_MATERIAL_FEN,
+      WHITE_QUEEN_GONE_FEN, // fenAtPly[9]: after first recapture
+      ...Array(2).fill(WHITE_QUEEN_GONE_FEN),
+      WHITE_QUEEN_GONE_FEN,
+      WHITE_QUEEN_GONE_FEN,
+    ]
+    // Make the second sac's "before" full-material so it registers as a sacrifice too.
+    fenAtPly[11] = FULL_MATERIAL_FEN
+    const { coachedMoves } = coachGame(moves, evals, fenAtPly)
+    const brilliants = coachedMoves.filter((m) => m.tag === 'brilliant')
+    expect(brilliants).toHaveLength(1)
+    expect(coachedMoves[12].tag).not.toBe('brilliant')
   })
 
   it('falls back to non-brilliant tagging when fenAtPly is omitted', () => {
