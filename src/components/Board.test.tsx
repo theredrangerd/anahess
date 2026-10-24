@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render } from '@testing-library/react'
-import { Board } from './Board'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { Board, elbowArrowPoints, squareAtPoint } from './Board'
 
 // react-chessboard renders a large internal SVG/DOM tree that isn't worth
 // asserting against directly; mock it down to a prop recorder so this test
@@ -142,9 +142,25 @@ describe('Board', () => {
     expect(mockChessboardProps.customArrows).toBeUndefined()
   })
 
-  it('draws the better-move arrow from the first square to the second', () => {
+  it('draws a straight better-move arrow for moves along a single file or rank', () => {
+    render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} arrow={['e2', 'e4']} />)
+    expect(mockChessboardProps.customArrows).toEqual([['e2', 'e4']])
+    expect(screen.queryByTestId('elbow-arrow')).toBeNull()
+  })
+
+  it('draws a 90-degree elbow arrow for knight moves instead of a straight one', () => {
     render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} arrow={['g1', 'f3']} />)
-    expect(mockChessboardProps.customArrows).toEqual([['g1', 'f3']])
+    expect(mockChessboardProps.customArrows).toBeUndefined()
+    expect(screen.getByTestId('elbow-arrow')).toBeTruthy()
+  })
+
+  it('computes the elbow corner on the longer leg first, flipping with orientation', () => {
+    // g1 -> f3: two ranks up, one file left. Long leg (vertical) first.
+    expect(elbowArrowPoints('g1', 'f3', 'white')).toEqual({ start: [6.5, 7.5], corner: [6.5, 5.5], end: [5.5, 5.5] })
+    expect(elbowArrowPoints('g1', 'f3', 'black')).toEqual({ start: [1.5, 0.5], corner: [1.5, 2.5], end: [2.5, 2.5] })
+    expect(elbowArrowPoints('e2', 'e4', 'white')).toBeNull()
+    // Bishop/queen diagonals stay straight.
+    expect(elbowArrowPoints('c1', 'f4', 'white')).toBeNull()
   })
 
   it('rings the threatened square without replacing the move-quality tint or badge', () => {
@@ -162,5 +178,32 @@ describe('Board', () => {
     expect(styles.e4.boxShadow).toContain('inset')
     expect(styles.e4.backgroundImage).toContain('mistake.png')
     expect(styles.e4.backgroundColor).toBeTruthy()
+  })
+
+  it('maps pointer positions to squares for both orientations', () => {
+    const rect = { left: 0, top: 0, width: 800, height: 800 }
+    expect(squareAtPoint(50, 750, rect, 'white')).toBe('a1')
+    expect(squareAtPoint(750, 50, rect, 'white')).toBe('h8')
+    expect(squareAtPoint(50, 750, rect, 'black')).toBe('h8')
+    expect(squareAtPoint(900, 50, rect, 'white')).toBeNull()
+  })
+
+  it('draws a user arrow on right-click drag, bent for knight-shaped drags, and clears on left click', () => {
+    const { container } = render(<Board fen={START_FEN} interactive onMoveAttempt={() => false} />)
+    const wrapper = container.querySelector('.board-wrapper') as HTMLElement
+    wrapper.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 800, right: 800, bottom: 800 }) as DOMRect
+    // g1 (700,750) -> f3 (550,550)
+    fireEvent.mouseDown(wrapper, { button: 2, clientX: 650, clientY: 750 })
+    fireEvent.mouseUp(wrapper, { button: 2, clientX: 550, clientY: 550 })
+    expect(screen.getAllByTestId('user-arrow')).toHaveLength(1)
+    // Drawing the same arrow again removes it.
+    fireEvent.mouseDown(wrapper, { button: 2, clientX: 650, clientY: 750 })
+    fireEvent.mouseUp(wrapper, { button: 2, clientX: 550, clientY: 550 })
+    expect(screen.queryAllByTestId('user-arrow')).toHaveLength(0)
+    fireEvent.mouseDown(wrapper, { button: 2, clientX: 650, clientY: 750 })
+    fireEvent.mouseUp(wrapper, { button: 2, clientX: 550, clientY: 550 })
+    fireEvent.mouseDown(wrapper, { button: 0, clientX: 10, clientY: 10 })
+    expect(screen.queryAllByTestId('user-arrow')).toHaveLength(0)
   })
 })
