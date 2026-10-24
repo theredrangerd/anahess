@@ -1010,32 +1010,11 @@
 }
 
 .move-list--compact {
-  flex-wrap: nowrap;
-  align-items: center;
-  max-height: 2.9rem;
-  overflow-y: hidden;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-block: 0.4rem;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent);
-}
-
-.move-list--compact::-webkit-scrollbar {
-  display: none;
-}
-
-.move-list--compact > li {
-  flex: none;
-}
-
-.move-list--compact .variation {
-  width: auto;
+  max-height: 7.6rem; /* three rows of moves */
+  scrollbar-width: thin;
 }
 
 .move-list--compact .variation-line {
-  flex-wrap: nowrap;
-  margin: 0;
   max-height: none;
   overflow: visible;
 }
@@ -1083,10 +1062,4 @@
 .coaching-slot,
 .coaching-slot-inner {
   min-width: 0;
-}
-
-.move-list--compact {
-  width: 100%;
-  box-sizing: border-box;
-  max-width: 100%;
 }

@@ -89,7 +89,7 @@ export function MoveList({ tree, currentNodeId, onSelectNode, compact = false }:
   const listRef = useRef<HTMLOListElement>(null)
 
   // Keep the viewed move in sight inside the list's own scroll area (never
-  // scrolling the page): centered along the strip, nearest-edge in the record.
+  // scrolling the page): centered vertically in the three-row window, nearest-edge in the record.
   useEffect(() => {
     const list = listRef.current
     const current = list?.querySelector<HTMLElement>('button.current')
@@ -97,7 +97,7 @@ export function MoveList({ tree, currentNodeId, onSelectNode, compact = false }:
     const listBox = list.getBoundingClientRect()
     const box = current.getBoundingClientRect()
     if (compact) {
-      list.scrollLeft += box.left - listBox.left - (listBox.width - box.width) / 2
+      list.scrollTop += box.top - listBox.top - (listBox.height - box.height) / 2
     } else if (box.top < listBox.top) {
       list.scrollTop += box.top - listBox.top - 8
     } else if (box.bottom > listBox.bottom) {
