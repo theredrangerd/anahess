@@ -965,15 +965,16 @@
   }
 }
 
-/* Two-stage side column, built as one rectangle that matches the board
-   column's height: the game record (header, toggle and list in a single box)
-   sits on top and the feedback panel fills the rest. At the starting
-   position the record takes the whole column; stepping into the game shrinks
-   it to a three-row window and the feedback unfolds below. */
+/* Two-stage side column. It spans the board column's height, but its boxes
+   only take the room their content needs (growing and shrinking with it, and
+   scrolling inside once they hit the column's limit): the game record
+   (header, toggle and list in a single box) on top, feedback below. At the
+   starting position only the record shows; stepping into the game shrinks it
+   to a three-row window and the feedback unfolds below. */
 @media (min-width: 821px) {
   .side-panels {
-    /* No intrinsic height: the column is exactly as tall as the board column
-       beside it, and the record/feedback scroll inside it. */
+    /* No intrinsic height: the column is as tall as the board column beside
+       it and is the ceiling the boxes grow to before they scroll. */
     contain: size;
   }
 }
@@ -982,13 +983,14 @@
   min-width: 0;
   min-height: 0;
   gap: 0;
+  justify-content: flex-start;
 }
 
 .record {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   min-width: 0;
   box-sizing: border-box;
@@ -996,10 +998,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   padding: 0.7rem 0.85rem;
-}
-
-.side-panels[data-stage='review'] .record {
-  flex: 0 0 auto;
 }
 
 .record-header {
@@ -1035,9 +1033,9 @@
 
 /* The list lives inside the record's box, so it drops its own. */
 .record > .move-list {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
-  max-height: 34rem;
+  max-height: 100vh;
   background: none;
   border: none;
   border-radius: 0;
@@ -1061,7 +1059,7 @@
 .coaching-slot {
   display: grid;
   grid-template-rows: 1fr;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-height: 0;
   margin-top: 0.75rem;
   opacity: 1;
@@ -1079,7 +1077,7 @@
 }
 
 .coaching-slot-inner > .coaching-panel {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 0;
   box-sizing: border-box;
   overflow-y: auto;
